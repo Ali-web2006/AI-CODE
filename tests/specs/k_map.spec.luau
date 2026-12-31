@@ -243,6 +243,45 @@ return function(t)
 		expect.truthy(#features.stepstones.paths >= 3, "the Stepstones are a scatter of islets")
 	end)
 
+	t.test("province outlines are the union of their sub-territories", function()
+		for _, provinceId in Content.provinceIds do
+			local paths, total = {}, 0
+			for _, sub in MapData.subTerritories do
+				if sub.provinceId == provinceId then
+					for _, path in sub.paths do
+						table.insert(paths, path)
+						total += Polygon.area(path)
+					end
+				end
+			end
+			local loops = Polygon.unionOutline(paths)
+			local signed, edges = 0, 0
+			for _, loop in loops do
+				signed += Polygon.signedArea2(loop) / 2
+				edges += #loop // 2
+			end
+			expect.near(math.abs(signed), total, 1e-6, `{provinceId}: the outline encloses exactly its land`)
+			local own = 0
+			for _, path in paths do
+				own += #path // 2
+			end
+			expect.truthy(if #paths > 1 then edges <= own else edges == own, `{provinceId}: no more edges than its parts`)
+		end
+		-- Two squares sharing a side are one rectangle.
+		local joined = Polygon.unionOutline({ { 0, 0, 1, 0, 1, 1, 0, 1 }, { 1, 0, 2, 0, 2, 1, 1, 1 } })
+		expect.equal(#joined, 1)
+		expect.equal(#joined[1], 12, "six corners; the shared side is gone")
+	end)
+
+	t.test("minor houses name the great house they are sworn to", function()
+		expect.equal(Content.houses.frey.liege, "tully")
+		expect.equal(Content.houses.bolton.liege, "stark")
+		for _, houseId in Content.houseIds do
+			local liege = Content.houses[houseId].liege
+			expect.truthy(liege == nil or (Content.houses[liege] ~= nil and Content.houses[liege].liege == nil), `{houseId}: its liege is a sovereign house`)
+		end
+	end)
+
 	t.test("crests: art for every great house, inside the 100x120 shield box", function()
 		for id in PALETTES do
 			local art = SigilArt[id]

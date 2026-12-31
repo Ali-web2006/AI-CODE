@@ -221,6 +221,14 @@ local function validateHouses(report: Report, idx: { [string]: { [string]: any }
 		if not isValidRGB(house.mapColor) then
 			table.insert(report.errors, `{where}: mapColor must be three channels in 0..255`)
 		end
+		if house.liege ~= nil then
+			local liege = idx.houses[house.liege]
+			if not liege then
+				table.insert(report.errors, `{where}: liege '{tostring(house.liege)}' is not a house`)
+			elseif liege.liege ~= nil then
+				table.insert(report.errors, `{where}: liege '{house.liege}' is itself sworn to another house`)
+			end
+		end
 		local heraldry = house.heraldry
 		if type(heraldry) ~= "table" or not isValidRGB(heraldry.field) or not isValidRGB(heraldry.charge) then
 			table.insert(report.errors, `{where}: heraldry colours are invalid`)

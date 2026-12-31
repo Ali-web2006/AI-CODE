@@ -1,18 +1,17 @@
 --!strict
 --[[
-	MapController — the world map: a political map of the nine great houses drawn from
-	Data/World/MapData (outlines, palettes, crests, locations) and the replicated game state, which
-	turns into an atlas of the land as you zoom in. Every tunable value (framing, zoom levels,
-	camera, colours) is in UI/MapConfig.
+	MapController — the world map, drawn from Data/World/MapData (outlines, locations) and the
+	replicated game state. Zoomed out it shows the great realms, one solid colour each; zooming in,
+	each realm falls into its duchies (the game's provinces). Every tunable value (framing, zoom
+	levels, camera, colours) is in UI/MapConfig.
 
 	Layers inside the map container (bottom to top):
-	  AtlasFills   map-sized frame holding the land in the atlas look: each sub-territory and
-	               special feature in the land's lore colour (MapConfig.terrainColor and
-	               featureColor; sub-territories slightly lighter or darker by shade). Shown only
-	               while the atlas look is in view
-	  Fills        map-sized frame holding the political land: one flat colour per sub-territory
-	               and special feature. In the blend zone it fades out (ImageTransparency),
-	               uncovering the atlas
+	  AtlasFills   map-sized frame holding the layer seen zoomed in: each province in its duchy
+	               shade (its realm's colour, lighter or darker), or in the Terrain mode the land's
+	               lore colour (MapConfig.terrainColor and featureColor)
+	  Fills        map-sized frame holding the layer seen zoomed out: each province in its realm's
+	               colour, or the data mode's colour. In the blend zone it fades out
+	               (ImageTransparency), uncovering the layer underneath
 	               Both are cut into tiles (MapConfig.Tiles). Each tile is a ViewportFrame looking
 	               straight down at flat triangles (FlatTriangles; a model per sub-territory or
 	               feature, named by its id) with a camera that never moves: panning and zooming
@@ -22,22 +21,23 @@
 	  DragCatcher  transparent button that receives pan, click and hover input
 	  Canvas       map-sized frame moved and resized with the view; its children are placed in
 	               scale units, so panning and zooming need no per-element work:
-	                 borders (Path2D: constant on-screen width; the political black region borders
-	                 or the atlas look's kingdom borders in the house colours), hover outlines,
-	                 selection and own-province outlines, crests (SigilView), location icons and
-	                 labels, great-house and feature labels, then army routes and army tokens
+	                 duchy borders and black realm borders (Path2D: constant on-screen width; the
+	                 Terrain atlas uses kingdom borders in the house colours instead), hover
+	                 outlines, selection and own-province outlines, location icons and labels,
+	                 realm, duchy and feature names, then army routes and army tokens
 	                 (UI/ArmyLayer, mounted here with a small surface interface)
-	  Overlay      map modes, legend, sub-territory border toggle, zoom buttons
+	  Overlay      map modes, legend, duchy border toggle, zoom buttons
 
-	Zoom levels (MapConfig.Zoom, multiples of the whole-map view's zoom). Political below
-	BlendStart. Across the blend zone (BlendStart to BlendEnd) the political colours fade out and
-	the atlas look fades in, and crests and house names fade away with them. Once the fade passes
-	Zoom.BorderSwitch the black political borders give way to kingdom borders in each ruling
-	house's colour, and hovering a region outlines it in that colour and gives it a faint fill
-	instead of brightening it. Atlas from Zoom.Atlas, Close from Zoom.Close (settlements come with
-	Part C of the map upgrade). The blend applies in the houses and terrain modes only: the data
-	modes (realm, relations, wealth, military) stay political at every zoom, so their colours
-	remain readable.
+	Whose colour. A province shows its own region's realm colour while the region's great house or
+	one of its vassals (HouseDefinitions.liege) holds it, else the colour of the realm that took it.
+
+	Zoom levels (MapConfig.Zoom, multiples of the whole-map view's zoom). Realms below BlendStart.
+	Across the blend zone (BlendStart to BlendEnd) the top layer fades out and the realm names fade
+	with it; once the zoom passes Zoom.BorderSwitch of the way, duchy names and duchy borders
+	replace them, and hovering lights up one duchy (zoomed out it outlines the realm). Atlas from
+	Zoom.Atlas, Close from Zoom.Close (settlements come with Part C of the map upgrade). The colour
+	blend applies in the houses and terrain modes only: the data modes (realm, relations, wealth,
+	military) keep their colours at every zoom and always show duchy borders.
 
 	Camera. The view is framed by MapConfig.View.Bounds: the whole-map view fits the frame to the
 	map area, the zoom never goes below it, and the view never pans out of the frame. On an axis
@@ -52,8 +52,8 @@
 	Wheel and pinch keep the map point under the pointer fixed wherever these limits allow it;
 	near Westeros's edges the view shifts just enough to stay within them.
 
-	Interaction: hovering a sub-territory brightens it, outlines its whole region and shows a
-	tooltip; clicking it (or a location) selects its province through options.onSelect; clicking
+	Interaction: hovering a sub-territory outlines its whole region, lights up its duchy when
+	duchies are shown, and shows a tooltip; clicking it (or a location) selects its province through options.onSelect; clicking
 	the sea clears the selection. Clicking an army token selects the army (options.onSelectArmy).
 	A right-click on land or a location reports the province under the pointer through
 	options.onCommand, and a right-click on a token reports that army (options.onCommandArmy);
@@ -61,7 +61,7 @@
 	so the land under it is not where the army stands and is never the target. Drag or touch to
 	pan, wheel or pinch to zoom, within limits.
 
-	Map modes: "houses" (the great houses' palettes, the default), "realm" (current owner),
+	Map modes: "houses" (the great realms and their duchies, the default), "realm" (current owner),
 	"relations" (towards your house), "wealth" (income), "terrain" (the land's lore colours, as in
 	the atlas look) and "military" (men present: the garrison plus the armies standing in each
 	province, with a garrison label under every holding icon).
@@ -80,7 +80,6 @@ local FlatTriangles = require(script.Parent.Parent.UI.FlatTriangles)
 local Format = require(script.Parent.Parent.UI.Format)
 local MapConfig = require(script.Parent.Parent.UI.MapConfig)
 local MapIcons = require(script.Parent.Parent.UI.MapIcons)
-local SigilView = require(script.Parent.Parent.UI.SigilView)
 local Theme = require(script.Parent.Parent.UI.Theme)
 local Tooltip = require(script.Parent.Parent.UI.Tooltip)
 local UI = require(script.Parent.Parent.UI.UIComponents)
@@ -109,19 +108,19 @@ type Stroke = { color: Color3, thickness: number }
 type Sub = {
 	data: MapData.SubTerritory,
 	region: MapData.Region,
-	house: MapData.House,
-	baseColor: Color3,
-	color: Color3,
+	color: Color3, -- on the top layer: the realm's, or the data mode's
 	wedges: { WedgePart },
-	atlasColor: Color3, -- its colour in the atlas look
+	atlasColor: Color3, -- its colour in the atlas look (Terrain mode, zoomed in)
+	detail: Color3, -- on the layer underneath, shown zoomed in: the duchy's, or the atlas colour
 	atlasWedges: { WedgePart },
 	bounds: { Polygon.Bounds },
 }
 
--- A special feature's political triangles: its own colour, or its lore colour in the terrain mode.
+-- A special feature's triangles on both layers: its own colour, or its lore colour in the terrain
+-- mode.
 type FeatureFill = { color: Color3, terrainColor: Color3, shown: Color3, wedges: { WedgePart } }
 
-type HouseLabel = { holder: Frame, house: TextLabel, name: TextLabel, halos: { UIStroke } }
+type RealmLabel = { label: TextLabel, halo: UIStroke, size: number } -- size: sqrt of its area
 type LocationNode = { button: TextButton, label: TextLabel, garrison: TextLabel?, provinceId: string? }
 type FeatureLabel = { label: TextLabel }
 
@@ -145,7 +144,8 @@ local fillsLayer: Frame
 local atlasLayer: Frame
 local tiles: { Tile } = {}
 local canvas: Frame
-local subBorderLayer: Frame
+local duchyBorderLayer: Frame
+local duchyLabelLayer: Frame
 local regionBorderLayer: Frame
 local kingdomBorderLayer: Frame
 local selectionLayer: Frame
@@ -163,8 +163,10 @@ local subsByRegion: { [string]: { Sub } } = {}
 local featureFills: { FeatureFill } = {}
 local glowByRegion: { [string]: Frame } = {}
 local kingdomHoverByRegion: { [string]: Frame } = {}
-local crests: { ViewportFrame } = {}
-local houseLabels: { HouseLabel } = {}
+local realmLabels: { RealmLabel } = {}
+local duchyLabels: { TextLabel } = {}
+local duchyShade: { [string]: number } = {} -- province id -> its share of light or dark
+local provinceOutlines: { [string]: { Polygon.Path } } = {}
 local featureLabels: { FeatureLabel } = {}
 local locations: { LocationNode } = {}
 
@@ -172,14 +174,16 @@ local zoom = 0.35
 local offset = Vector2.zero
 local styledZoom = -1
 local styledBlend = -1
-local atlasLook = false -- kingdom borders and the atlas hover are shown (blend past Zoom.BorderSwitch)
+local styledMode = ""
+local atlasLook = false -- kingdom borders and the atlas hover: Terrain mode past Zoom.BorderSwitch
+local zoomedIn = false -- duchies are shown (the zoom is past Zoom.BorderSwitch)
 local mode: MapMode = "houses"
 local selectedId: string? = nil
 local hoveredSub: Sub? = nil
 local hoveredRegionId: string? = nil
 local pointerInside = false
 local overLocation: TextButton? = nil -- location icon under the pointer (its tooltip wins)
-local subBordersVisible = true
+local duchyBordersVisible = true
 local mineKey = ""
 local maxIncome = 1
 local menByProvince: { [string]: number } = {} -- military mode: garrison plus armies standing there
@@ -203,19 +207,31 @@ local function scalePosition(x: number, y: number): UDim2
 	return UDim2.fromScale(x / MAP_WIDTH, y / MAP_HEIGHT)
 end
 
-local function houseOf(sub: MapData.SubTerritory, region: MapData.Region): MapData.House
-	return houses[sub.houseId or region.houseId] or houses[region.houseId]
+-- `color` made lighter (amount > 0) or darker (amount < 0).
+local function shade(color: Color3, amount: number): Color3
+	if amount >= 0 then
+		return color:Lerp(Color3.new(1, 1, 1), amount)
+	end
+	return color:Lerp(Color3.new(0, 0, 0), -amount)
 end
 
--- The colour of a region's ruling house on the map: the middle shade of the region's own palette
--- (the Crownlands), else the house's primary colour.
-local function regionColorOf(region: MapData.Region): Color3
-	local own = region.shadeColors
-	if own then
-		return fromHex(own[math.ceil(#own / 2)])
+-- The great house whose realm the province's holder belongs to: the holder, or its liege.
+local function paramountOf(sub: Sub): string
+	local view = options.store:province(sub.data.provinceId)
+	local holder = if view then view.ownerHouseId else sub.region.houseId
+	local definition = Content.houses[holder]
+	return if definition and definition.liege then definition.liege else holder
+end
+
+-- The colour of the realm a province belongs to: its own region's while the region's great house
+-- (or a vassal of it) holds it, else the colour of whoever took it.
+local function realmColor(sub: Sub): Color3
+	local paramount = paramountOf(sub)
+	if paramount == sub.region.houseId then
+		return regionColors[sub.region.id]
 	end
-	local house = houses[region.houseId]
-	return if house then fromHex(house.primaryColor) else Colors.Disabled
+	local house = Content.houses[paramount]
+	return if house then Theme.fromRGB(house.mapColor) else Colors.Disabled
 end
 
 -- A sub-territory's atlas colour: its province's lore colour, a little lighter or darker by its
@@ -321,7 +337,7 @@ end
 
 local function modeColor(sub: Sub): Color3
 	if mode == "houses" then
-		return sub.baseColor
+		return realmColor(sub)
 	end
 	local store = options.store
 	local provinceId = sub.data.provinceId
@@ -365,31 +381,56 @@ local function paint(wedges: { WedgePart }, color: Color3)
 	end
 end
 
--- Political colour on screen: hovered sub-territories are brightened (political look only).
+-- The layer shown zoomed in: the atlas colours in the Terrain mode, else the duchy shades.
+local function detailColor(sub: Sub): Color3
+	if mode == "terrain" then
+		return sub.atlasColor
+	end
+	return shade(realmColor(sub), duchyShade[sub.data.provinceId] or 0)
+end
+
+local function hovered(sub: Sub): boolean
+	return hoveredSub ~= nil and hoveredSub.data.provinceId == sub.data.provinceId
+end
+
+-- On screen colours: the hovered duchy is lightened. The realm view stays one solid colour (the
+-- hover shows as the realm's glowing outline), and the atlas look tints the region instead.
 local function displayColor(sub: Sub): Color3
-	if sub == hoveredSub and not atlasLook then
+	if hovered(sub) and not atlasLook and (zoomedIn or mode ~= "houses") then
 		return sub.color:Lerp(Color3.new(1, 1, 1), MapConfig.HoverLighten)
 	end
 	return sub.color
 end
 
+local function detailDisplayColor(sub: Sub): Color3
+	if hovered(sub) and zoomedIn and mode ~= "terrain" then
+		return sub.detail:Lerp(Color3.new(1, 1, 1), MapConfig.HoverLighten)
+	end
+	return sub.detail
+end
+
+local function recolorSub(sub: Sub)
+	local color = modeColor(sub)
+	if color ~= sub.color then
+		sub.color = color
+		paint(sub.wedges, displayColor(sub))
+	end
+	local detail = detailColor(sub)
+	if detail ~= sub.detail then
+		sub.detail = detail
+		paint(sub.atlasWedges, detailDisplayColor(sub))
+	end
+end
+
 local function recolorAll()
 	for _, sub in subs do
-		local color = modeColor(sub)
-		if color ~= sub.color then
-			sub.color = color
-			paint(sub.wedges, displayColor(sub))
-		end
+		recolorSub(sub)
 	end
 end
 
 local function recolorProvince(provinceId: string)
 	for _, sub in subsByProvince[provinceId] or {} do
-		local color = modeColor(sub)
-		if color ~= sub.color then
-			sub.color = color
-			paint(sub.wedges, displayColor(sub))
-		end
+		recolorSub(sub)
 	end
 end
 
@@ -404,7 +445,7 @@ local function recolorFeatures()
 	end
 end
 
--- Outlines of the provinces the player's house holds (thin gold) and of the selection (thick).
+-- Outlines of the lands the player's house holds (thin gold) and of the selection (thick).
 local function rebuildMine()
 	local myHouseId = options.store:myHouseId()
 	local owned = {}
@@ -422,12 +463,17 @@ local function rebuildMine()
 	end
 	mineKey = key
 	mineLayer:ClearAllChildren()
+	-- One outline around all of them, so your lands do not break up the realm view.
+	local paths = {}
 	for _, provinceId in owned do
 		for _, sub in subsByProvince[provinceId] or {} do
 			for _, path in sub.data.paths do
-				outline(mineLayer, path, MapConfig.OwnProvinces)
+				table.insert(paths, path)
 			end
 		end
+	end
+	for _, path in Polygon.unionOutline(paths) do
+		outline(mineLayer, path, MapConfig.OwnProvinces)
 	end
 end
 
@@ -437,10 +483,8 @@ local function rebuildSelection()
 	if not provinceId then
 		return
 	end
-	for _, sub in subsByProvince[provinceId] or {} do
-		for _, path in sub.data.paths do
-			outline(selectionLayer, path, MapConfig.Selection)
-		end
+	for _, path in provinceOutlines[provinceId] or {} do
+		outline(selectionLayer, path, MapConfig.Selection)
 	end
 end
 
@@ -459,7 +503,7 @@ local function subAt(x: number, y: number): Sub?
 end
 
 --[[
-	Shows or hides the highlight of a hovered region. Political look: a light glow around it.
+	Shows or hides the highlight of a hovered region. Political map: a light glow around it.
 	Atlas look: its kingdom outline drawn thicker and a faint fill in its house colour (its atlas
 	triangles tinted by 1 - Atlas.HoverFillTransparency toward that colour).
 ]]
@@ -471,12 +515,22 @@ local function highlightRegion(regionId: string, on: boolean)
 		end
 		local fill = 1 - MapConfig.Atlas.HoverFillTransparency
 		for _, sub in subsByRegion[regionId] or {} do
-			paint(sub.atlasWedges, if on then sub.atlasColor:Lerp(regionColors[regionId], fill) else sub.atlasColor)
+			paint(sub.atlasWedges, if on then sub.detail:Lerp(regionColors[regionId], fill) else sub.detail)
 		end
 	else
 		local glow = glowByRegion[regionId]
 		if glow then
 			glow.Visible = on
+		end
+	end
+end
+
+-- Repaints a province on both layers (its hover highlight came or went).
+local function repaintProvince(provinceId: string)
+	for _, sub in subsByProvince[provinceId] or {} do
+		paint(sub.wedges, displayColor(sub))
+		if not atlasLook then
+			paint(sub.atlasWedges, detailDisplayColor(sub))
 		end
 	end
 end
@@ -487,12 +541,14 @@ local function setHover(sub: Sub?)
 	end
 	local previous = hoveredSub
 	hoveredSub = sub
-	if not atlasLook then
-		if previous then
-			paint(previous.wedges, displayColor(previous))
+	local before = previous and previous.data.provinceId
+	local after = sub and sub.data.provinceId
+	if before ~= after then
+		if before then
+			repaintProvince(before)
 		end
-		if sub then
-			paint(sub.wedges, displayColor(sub))
+		if after then
+			repaintProvince(after)
 		end
 	end
 	local regionId = if sub then sub.region.id else nil
@@ -524,7 +580,8 @@ local function subTooltip(): string?
 	if not sub then
 		return nil
 	end
-	local header = `<b>{Format.escape(sub.region.name)}</b> · {Format.escape(sub.house.name)}`
+	local paramount = Content.houses[paramountOf(sub)]
+	local header = `<b>{Format.escape(sub.region.name)}</b> · {Format.escape(if paramount then paramount.name else "?")}`
 	local details = provinceLines(sub.data.provinceId)
 	return if details then `{header}\n{details}` else header
 end
@@ -568,61 +625,68 @@ local function currentBlend(): number
 	return 0
 end
 
+-- Which border layers show: duchy borders zoomed in (and always in the data modes, which colour
+-- by province); in the Terrain atlas, kingdom borders in the house colours instead of black ones.
+local function updateBorders()
+	local data = mode ~= "houses" and mode ~= "terrain"
+	duchyBorderLayer.Visible = duchyBordersVisible and (zoomedIn or data) and not atlasLook
+	regionBorderLayer.Visible = not atlasLook
+	kingdomBorderLayer.Visible = atlasLook
+end
+
 --[[
-	The political picture fades out continuously over the atlas underneath (one property each, no
-	per-triangle work). Once the fade reaches Zoom.BorderSwitch the outlines switch looks: black
-	region and sub-territory borders before it, kingdom borders in the house colours from it; a
-	hovered region is re-highlighted in the new look.
+	The top layer (realm colours, or the Terrain mode's political look) fades out continuously over
+	the one underneath (one property per tile, no per-triangle work). Once the zoom passes
+	Zoom.BorderSwitch the names and borders switch to the duchies', and a hovered duchy is
+	re-highlighted in the new look.
 ]]
-local function applyBlend(t: number)
+local function applyBlend(t: number, detailed: boolean)
 	for _, tile in tiles do
 		tile.political.ImageTransparency = t
 	end
 	fillsLayer.Visible = t < 1
 	atlasLayer.Visible = t > 0
-	container.BackgroundColor3 = fromHex(MapData.oceanColor):Lerp(MapConfig.Atlas.Sea, t)
-	local atlas = t > 0 and t >= MapConfig.Zoom.BorderSwitch
-	if atlas ~= atlasLook then
+	container.BackgroundColor3 = if mode == "terrain" then MapConfig.Sea:Lerp(MapConfig.Atlas.Sea, t) else MapConfig.Sea
+	local atlas = mode == "terrain" and detailed
+	if atlas ~= atlasLook or detailed ~= zoomedIn then
 		local sub = hoveredSub
 		setHover(nil)
 		atlasLook = atlas
-		subBorderLayer.Visible = subBordersVisible and not atlas
-		regionBorderLayer.Visible = not atlas
-		kingdomBorderLayer.Visible = atlas
+		zoomedIn = detailed
+		updateBorders()
 		setHover(sub)
+	else
+		updateBorders()
 	end
 end
 
--- Sizes and fades that follow the zoom: crests, labels, which location details are shown, and
--- the blend between the political and atlas looks.
+-- Sizes and fades that follow the zoom: realm and duchy names, which location details are shown,
+-- and the blend between the two layers.
 local function styleForZoom()
 	local t = currentBlend()
-	if math.abs(zoom - styledZoom) < 1e-4 and t == styledBlend then
+	if math.abs(zoom - styledZoom) < 1e-4 and t == styledBlend and mode == styledMode then
 		return
 	end
 	styledZoom = zoom
 	styledBlend = t
-	applyBlend(t)
-	-- Crests and house names fade out with the political colours, in BlendSteps steps.
+	styledMode = mode
+	local zoomBlend = MapConfig.blend(relativeZoom())
+	local switch = math.max(MapConfig.Zoom.BorderSwitch, 1e-3)
+	local detailed = zoomBlend >= switch
+	applyBlend(t, detailed)
+	-- Realm names fade as the duchies come in (in BlendSteps steps); then duchy names replace them.
 	local steps = MapConfig.Zoom.BlendSteps
-	local faded = if t >= 1 then 1 else math.floor(t * steps + 0.5) / steps
-	local crestWidth = MapConfig.clamp(MapConfig.CrestUnits, zoom, MapConfig.CrestMin, MapConfig.CrestMax)
-	local fade = math.clamp((zoom - MapConfig.CrestFadeFrom) / (MapConfig.CrestFadeTo - MapConfig.CrestFadeFrom), 0, 1) * MapConfig.CrestFadeMax
-	for _, crest in crests do
-		crest.Size = UDim2.fromOffset(crestWidth, crestWidth * 1.2)
-		crest.Visible = faded < 1
-		SigilView.setTransparency(crest, math.max(fade, faded))
+	local faded = math.clamp(math.floor(zoomBlend / switch * steps + 0.5) / steps, 0, 1)
+	for _, entry in realmLabels do
+		entry.label.Visible = not detailed
+		entry.label.TextSize = math.floor(math.clamp(entry.size * zoom * MapConfig.RealmTextScale, MapConfig.RealmTextMin, MapConfig.RealmTextMax) + 0.5)
+		entry.label.TextTransparency = faded
+		entry.halo.Transparency = MapConfig.HaloTransparency + (1 - MapConfig.HaloTransparency) * faded
 	end
-	local houseText = math.floor(MapConfig.clamp(MapConfig.HouseTextUnits, zoom, MapConfig.HouseTextMin, MapConfig.HouseTextMax) + 0.5)
-	for _, entry in houseLabels do
-		entry.name.TextSize = houseText
-		entry.house.TextSize = math.floor(houseText * MapConfig.HouseLineRatio + 0.5)
-		entry.holder.Visible = faded < 1
-		entry.name.TextTransparency = faded
-		entry.house.TextTransparency = faded
-		for _, halo in entry.halos do
-			halo.Transparency = MapConfig.HaloTransparency + (1 - MapConfig.HaloTransparency) * faded
-		end
+	duchyLabelLayer.Visible = detailed
+	local duchyText = math.floor(MapConfig.clamp(MapConfig.DuchyTextUnits, zoom, MapConfig.DuchyTextMin, MapConfig.DuchyTextMax) + 0.5)
+	for _, label in duchyLabels do
+		label.TextSize = duchyText
 	end
 	local featureText = math.floor(MapConfig.clamp(MapConfig.FeatureTextUnits, zoom, MapConfig.FeatureTextMin, MapConfig.FeatureTextMax) + 0.5)
 	for _, entry in featureLabels do
@@ -1173,21 +1237,22 @@ end
 local function buildFills()
 	buildTiles()
 	for _, sub in subs do
-		addLand(sub.data.id, sub.data.paths, sub.color, sub.atlasColor, sub.wedges, sub.atlasWedges)
+		addLand(sub.data.id, sub.data.paths, sub.color, sub.detail, sub.wedges, sub.atlasWedges)
 	end
 	for _, feature in MapData.specialFeatures do
-		local color = fromHex(feature.color)
+		local color = MapConfig.FeatureColors[feature.id] or fromHex(feature.color)
 		local fill: FeatureFill = { color = color, terrainColor = MapConfig.featureColor(feature.id), shown = color, wedges = {} }
-		addLand(feature.id, feature.paths, color, fill.terrainColor, fill.wedges, {})
+		addLand(feature.id, feature.paths, color, color, fill.wedges, fill.wedges)
 		table.insert(featureFills, fill)
 	end
 end
 
 local function buildBorders()
-	subBorderLayer = layer("SubBorders", 1)
-	for _, sub in subs do
-		for _, path in sub.data.paths do
-			outline(subBorderLayer, path, MapConfig.SubBorder)
+	duchyBorderLayer = layer("DuchyBorders", 1)
+	duchyBorderLayer.Visible = false
+	for _, provinceId in Content.provinceIds do
+		for _, path in provinceOutlines[provinceId] or {} do
+			outline(duchyBorderLayer, path, MapConfig.DuchyBorder)
 		end
 	end
 	local features = layer("FeatureBorders", 2)
@@ -1273,41 +1338,37 @@ local function textLabel(props: { [string]: any }, halo: Color3): (TextLabel, UI
 	return label, stroke
 end
 
-local function buildCrestsAndLabels()
-	local crestLayer = layer("Crests", 7)
-	for _, house in MapData.houses do
-		local crest = house.crest
-		if crest and not house.minor then
-			local view = SigilView.new(house.id, {
-				anchorPoint = Vector2.new(0.5, 0.5),
-				position = scalePosition(crest.x, crest.y),
-				fallbackColor = fromHex(house.primaryColor),
-				name = `Crest_{house.id}`,
-				parent = crestLayer,
-			})
-			table.insert(crests, view)
+-- Where a duchy's name goes: the middle of its largest piece, or above the holding's icon when
+-- that would cover it.
+local function duchySpot(provinceId: string): (Vector2, boolean)
+	local largest, area = nil :: Polygon.Path?, 0
+	for _, sub in subsByProvince[provinceId] or {} do
+		for _, path in sub.data.paths do
+			local own = Polygon.area(path)
+			if own > area then
+				largest, area = path, own
+			end
 		end
 	end
-	for _, region in MapData.regions do
-		local crest = region.crest
-		local house = houses[region.houseId]
-		if crest and house then
-			local view = SigilView.new(house.id, {
-				anchorPoint = Vector2.new(0.5, 0.5),
-				position = scalePosition(crest.x, crest.y),
-				fallbackColor = fromHex(house.primaryColor),
-				name = `Crest_{region.id}`,
-				parent = crestLayer,
-			})
-			table.insert(crests, view)
+	local x, y = 0, 0
+	if largest then
+		x, y = Polygon.centroid(largest)
+	end
+	local spot = Vector2.new(x, y)
+	for _, location in MapData.locations do
+		if location.provinceId == provinceId and (Vector2.new(location.x, location.y) - spot).Magnitude < 36 then
+			return Vector2.new(location.x, location.y), true
 		end
 	end
+	return spot, false
+end
 
+local function buildLabels()
 	local labelLayer = layer("Labels", 9)
 	for _, feature in MapData.specialFeatures do
 		local spot = feature.label
 		if spot then
-			local fill = fromHex(feature.color)
+			local fill = MapConfig.FeatureColors[feature.id] or fromHex(feature.color)
 			local textColor, halo = MapConfig.contrast(fill)
 			local label = textLabel({ Name = `Feature_{feature.id}`, Text = string.upper(feature.name), TextColor3 = textColor, Parent = labelLayer }, halo)
 			label.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1315,43 +1376,48 @@ local function buildCrestsAndLabels()
 			table.insert(featureLabels, { label = label })
 		end
 	end
-	-- Two-line labels: every great house ("HOUSE" / name) and every region with its own title.
-	local entries: { { id: string, color: string, lines: { string }, spot: MapData.Point } } = {}
-	for _, house in MapData.houses do
-		if house.label and not house.minor then
-			local name = string.upper((string.gsub(house.name, "^House%s+", "")))
-			table.insert(entries, { id = house.id, color = house.primaryColor, lines = { "HOUSE", name }, spot = house.label })
-		end
-	end
+	-- One name per great realm: in the middle of its land, or where MapData puts it when the realm
+	-- is scattered (islands) or the middle falls outside it.
 	for _, region in MapData.regions do
 		local house = houses[region.houseId]
-		if region.title and region.label and house then
-			local palette = region.shadeColors or house.shadeColors
-			table.insert(entries, { id = region.id, color = palette[1], lines = region.title, spot = region.label })
+		local area, largest, largestArea = 0, nil :: Polygon.Path?, 0
+		for _, path in region.paths do
+			local own = Polygon.area(path)
+			area += own
+			if own > largestArea then
+				largest, largestArea = path, own
+			end
+		end
+		local spot: MapData.Point? = region.label or (house and house.label)
+		if largest and largestArea >= 0.6 * area then
+			local x, y = Polygon.centroid(largest)
+			if Polygon.contains(largest, x, y) then
+				spot = { x = x, y = y }
+			end
+		end
+		if spot then
+			local textColor, halo = MapConfig.contrast(regionColors[region.id])
+			local name = string.upper((string.gsub(region.name, " of Arryn$", "")))
+			local label, stroke = textLabel({ Name = `RealmLabel_{region.id}`, Text = name, TextColor3 = textColor, HaloThickness = 2, Parent = labelLayer }, halo)
+			label.AnchorPoint = Vector2.new(0.5, 0.5)
+			label.Position = scalePosition(spot.x, spot.y)
+			table.insert(realmLabels, { label = label, halo = stroke, size = math.sqrt(area) })
 		end
 	end
-	for _, entry in entries do
-		local spot = entry.spot
-		local textColor, halo = MapConfig.contrast(fromHex(entry.color))
-		local holder = UI.create("Frame", {
-			Name = `HouseLabel_{entry.id}`,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = scalePosition(spot.x, spot.y),
-			AutomaticSize = Enum.AutomaticSize.XY,
-			Size = UDim2.fromOffset(0, 0),
-			BackgroundTransparency = 1,
-			Parent = labelLayer,
-		})
-		UI.create("UIListLayout", {
-			FillDirection = Enum.FillDirection.Vertical,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, -2),
-			Parent = holder,
-		})
-		local houseLine, houseHalo = textLabel({ Text = entry.lines[1], TextColor3 = textColor, LayoutOrder = 1, Parent = holder }, halo)
-		local nameLine, nameHalo = textLabel({ Text = entry.lines[2] or "", TextColor3 = textColor, LayoutOrder = 2, Parent = holder }, halo)
-		table.insert(houseLabels, { holder = holder, house = houseLine, name = nameLine, halos = { houseHalo, nameHalo } })
+	duchyLabelLayer = layer("DuchyLabels", 9)
+	duchyLabelLayer.Visible = false
+	for _, provinceId in Content.provinceIds do
+		local spot, overIcon = duchySpot(provinceId)
+		local label = textLabel({
+			Name = `DuchyLabel_{provinceId}`,
+			Text = string.upper(Content.provinces[provinceId].name),
+			TextColor3 = MapConfig.Ink,
+			HaloThickness = 1.5,
+			Parent = duchyLabelLayer,
+		}, MapConfig.Paper)
+		label.AnchorPoint = Vector2.new(0.5, if overIcon then 1 else 0.5)
+		label.Position = scalePosition(spot.X, spot.Y) + UDim2.fromOffset(0, if overIcon then -(MapConfig.IconSize // 2 + 1) else 0)
+		table.insert(duchyLabels, label)
 	end
 end
 
@@ -1490,7 +1556,7 @@ local function rebuildLegend()
 		end
 	end
 	if mode == "houses" then
-		UI.label({ text = "The lands of the great houses. Shades mark the sub-territories of each region. Zoom in for the atlas of the land.", size = Theme.TextSize.Small, wrap = true, color = Colors.Ink, order = 1, parent = legend })
+		UI.label({ text = "The great realms, one colour each. Zoom in to see their duchies.", size = Theme.TextSize.Small, wrap = true, color = Colors.Ink, order = 1, parent = legend })
 	elseif mode == "realm" then
 		UI.label({ text = "Colour shows the house that holds each province today.", size = Theme.TextSize.Small, wrap = true, color = Colors.Ink, order = 1, parent = legend })
 	elseif mode == "relations" then
@@ -1531,11 +1597,10 @@ local function rebuildLegend()
 	UI.label({ text = "Gold outlines: your provinces (thin), the selection (thick).", size = Theme.TextSize.Small, wrap = true, color = Colors.InkMuted, order = 99, parent = legend })
 end
 
-local function setSubBordersVisible(visible: boolean)
-	subBordersVisible = visible
-	-- The atlas look has no sub-territory borders.
-	subBorderLayer.Visible = visible and not atlasLook
-	bordersToggle.Text = if visible then "Sub-territory borders: on" else "Sub-territory borders: off"
+local function setDuchyBordersVisible(visible: boolean)
+	duchyBordersVisible = visible
+	updateBorders()
+	bordersToggle.Text = if visible then "Duchy borders: on" else "Duchy borders: off"
 	UI.setSelected(bordersToggle, visible)
 end
 
@@ -1566,7 +1631,7 @@ local function buildOverlay()
 		Parent = grid,
 	})
 	local modeInfo: { { id: MapMode, label: string, tip: string } } = {
-		{ id = "houses", label = "Houses", tip = "The lands of the nine great houses. Zoom in and they fade into an atlas of the land." },
+		{ id = "houses", label = "Houses", tip = "The great realms. Zoom in to see their duchies." },
 		{ id = "realm", label = "Realm", tip = "Who holds each province today." },
 		{ id = "relations", label = "Relations", tip = "How each owner regards your house." },
 		{ id = "wealth", label = "Wealth", tip = "Monthly income of each province." },
@@ -1591,17 +1656,17 @@ local function buildOverlay()
 	end
 
 	bordersToggle = UI.button({
-		text = "Sub-territory borders: on",
+		text = "Duchy borders: on",
 		variant = "ghost",
 		textSize = Theme.TextSize.Small,
 		size = UDim2.new(1, 0, 0, 26),
 		order = 3,
 		parent = modes,
 		onActivated = function()
-			setSubBordersVisible(not subBordersVisible)
+			setDuchyBordersVisible(not duchyBordersVisible)
 		end,
 	})
-	Tooltip.setText(bordersToggle, "Show or hide the thin borders between sub-territories (the political map only; the atlas has none).")
+	Tooltip.setText(bordersToggle, "Show or hide the thin borders between duchies (seen zoomed in).")
 
 	legend = UI.create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Parent = modes })
 	UI.list(legend, "vertical", 3)
@@ -1638,25 +1703,31 @@ local function indexData()
 	end
 	for _, region in MapData.regions do
 		regions[region.id] = region
-		regionColors[region.id] = regionColorOf(region)
+		local house = Content.houses[region.houseId]
+		regionColors[region.id] = MapConfig.RealmColors[region.id] or Theme.fromRGB(house.mapColor)
+		-- The duchies of a realm take the shades in turn, in province id order.
+		local count = 0
+		for _, provinceId in Content.provinceIds do
+			if Content.provinces[provinceId].regionId == region.id then
+				duchyShade[provinceId] = MapConfig.DuchyShades[count % #MapConfig.DuchyShades + 1]
+				count += 1
+			end
+		end
 	end
 	for _, data in MapData.subTerritories do
 		local region = regions[data.regionId]
-		local house = houseOf(data, region)
-		local shades = if data.houseId == nil and region.shadeColors then region.shadeColors else house.shadeColors
-		local baseColor = fromHex(shades[math.clamp(data.shade, 1, #shades)])
 		local bounds = {}
 		for index, path in data.paths do
 			bounds[index] = Polygon.bounds(path)
 		end
+		local realm = regionColors[data.regionId]
 		local sub: Sub = {
 			data = data,
 			region = region,
-			house = house,
-			baseColor = baseColor,
-			color = baseColor,
+			color = realm,
 			wedges = {},
 			atlasColor = atlasColorOf(data),
+			detail = shade(realm, duchyShade[data.provinceId] or 0),
 			atlasWedges = {},
 			bounds = bounds,
 		}
@@ -1674,16 +1745,24 @@ local function indexData()
 		end
 		table.insert(inRegion, sub)
 	end
+	for _, provinceId in Content.provinceIds do
+		local paths = {}
+		for _, sub in subsByProvince[provinceId] or {} do
+			for _, path in sub.data.paths do
+				table.insert(paths, path)
+			end
+		end
+		provinceOutlines[provinceId] = Polygon.unionOutline(paths)
+	end
 end
 
 function MapController.mount(parent: Frame, mapOptions: Options)
 	options = mapOptions
 	indexData()
-	local ocean = fromHex(MapData.oceanColor)
 	container = UI.create("Frame", {
 		Name = "Map",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = ocean,
+		BackgroundColor3 = MapConfig.Sea,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Parent = parent,
@@ -1713,7 +1792,7 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 	buildFills()
 	buildBorders()
 	bindInput(dragCatcher)
-	buildCrestsAndLabels()
+	buildLabels()
 	buildLocations()
 	buildArmies()
 	buildOverlay()

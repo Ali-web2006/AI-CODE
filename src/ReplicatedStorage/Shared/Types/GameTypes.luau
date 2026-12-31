@@ -99,6 +99,8 @@ export type HouseDefinition = {
 	seatName: string,
 	words: string,
 	regionId: string,
+	-- The great house a minor house is sworn to.
+	liege: string?,
 	description: string,
 	mapColor: RGB,
 	heraldry: Heraldry,

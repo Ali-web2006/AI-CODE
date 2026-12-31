@@ -392,12 +392,12 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     each sub-territory belongs to one of the game's 34 provinces, so clicking land selects it;
   * Beyond the Wall (flat grey), the Wall (a black band across the continent at y 80-130), the
     Gift (black, just south of it) and the Stepstones;
-  * a heater-shield crest per great house (flat vector sigils), two-line "HOUSE / NAME" labels,
-    and icons for seats (castle), cities (house), ports (anchor) and landmarks (tower).
+  * names for the realms and duchies, and icons for seats (castle), cities (house), ports
+    (anchor) and landmarks (tower). House crests appear on army banners, not on the map.
 * The drawing is presentation only. Who holds a province is game state: the Freys and Boltons
   hold provinces inside the Tully and Stark regions, which the Realm map mode shows.
 * Map modes:
-  * Houses (default): the great houses' palettes.
+  * Houses (default): the realms, and their duchies zoomed in.
   * Realm: the colour of the house that holds each province today.
   * Relations: green to grey to red, relative to your house.
   * Wealth: monthly income.
@@ -408,18 +408,20 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     holding icon also gets a "Garrison 1,800" label, shown from the zoom at which icons appear.
 * Gold outlines: thin around your own provinces, thick around the selected one.
 * Framing and zoom levels (all tunable in UI/MapConfig.luau; the levels count from the
-  whole-map view, so it is political on every screen): the whole-map view fits Westeros,
-  from Beyond the Wall to Dorne, to the height of the map area, and the view never zooms out past
-  it or pans off into empty sea. From afar the map is political: crests and great-house labels,
-  with location icons from a medium zoom and their names from a closer one. Zooming in crosses a
-  blend zone where the house colours, crests and house labels fade into an atlas of the land, and
-  the black borders become thin kingdom borders in each house's colour; hovering a region in the
-  atlas outlines it and gives it a faint fill in that colour. Settlements will appear in the atlas
-  with the later parts of the map upgrade. The Houses and Terrain modes blend; the data modes
-  (Realm, Relations, Wealth, Military) keep their colours at every zoom. A toggle hides the thin
-  sub-territory borders of the political map.
-* Hovering land brightens the sub-territory, outlines the whole region and shows a tooltip with
-  the region, its great house and the province's current owner, development and income.
+  whole-map view): the whole-map view fits Westeros, from Beyond the Wall to Dorne, to the height
+  of the map area, and the view never zooms out past it or pans off into empty sea.
+  * **Zoomed out:** each great realm is one solid colour with its name, inside a black border.
+  * **Zoomed in** (from about 1.4 times the whole-map view): each realm falls into its duchies,
+    the game's provinces, each a lighter or darker shade with its own border and name.
+  * **Colour** is the realm of whoever holds the land: its own region's colour while the region's
+    great house or a vassal of it holds it, else the conqueror's. Vassals are set by `liege` in
+    the house definitions (Frey to Tully, Bolton to Stark).
+  * The Terrain mode zoomed in becomes an atlas of the land with kingdom borders in the house
+    colours. The data modes (Realm, Relations, Wealth, Military) keep their colours at every zoom
+    and always show duchy borders. A toggle hides the duchy borders.
+* Hovering land outlines the whole region, lights up the duchy when duchies are shown, and shows
+  a tooltip with the region, the realm's ruling house and the province's owner, development and
+  income.
 
 ## Interface
 

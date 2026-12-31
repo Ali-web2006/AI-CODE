@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 165 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 168 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -32,7 +32,7 @@ npm --prefix tools/typecheck install
 | Type check | `lune run tools/typecheck/record_requires.luau build/IronThrone.rbxl build/requires.json` then `node tools/typecheck/typecheck.mjs build/requires.json build/globalTypes.d.luau` | Every script type-checks in `--!strict` with the official Luau analyzer (new solver) against luau-lsp's Roblox definitions. Instance-path requires are resolved from recorded call sites, so cross-module types are checked |
 | Balance report | `lune run tests/balance_report.luau 30` | Diagnostic only: 30-year all-AI economy table |
 | House report | `lune run tests/house_report.luau` | Diagnostic only: starting position of every house |
-| Map preview | `lune run tests/map_dump.luau > build/map.json` then `python3 tools/render_map_preview.py build/map.json build/map_preview.png [--zoom 0.5] [--crop x0,y0,x1,y1]` | Diagnostic only: renders the political world map from MapData and SigilArt with the game's drawing rules (fills, borders, crests, labels, icons by zoom), so map edits can be reviewed without Studio. The atlas look of closer zooms is not rendered |
+| Map preview (draws the old political look) | `lune run tests/map_dump.luau > build/map.json` then `python3 tools/render_map_preview.py build/map.json build/map_preview.png [--zoom 0.5] [--crop x0,y0,x1,y1]` | Diagnostic only: renders the political world map from MapData and SigilArt with the game's drawing rules (fills, borders, crests, labels, icons by zoom), so map edits can be reviewed without Studio. The atlas look of closer zooms is not rendered |
 | Map generation | `python3 tools/mapgen/generate_map.py <reference.webp>` and `python3 tools/mapgen/build_sigils.py --sheet build/sigils.png` | Tooling, not a check: regenerates the outline block of MapData from the reference map, and SigilArt from `tools/mapgen/sigils/*.py` (needs numpy, scipy, scikit-image, shapely >= 2.1, Pillow) |
 
 Type-check caveat: Studio's Script Analysis uses its own knowledge of the DataModel. The offline
@@ -88,23 +88,22 @@ Setup:
    itself is unchanged and the clock is paused.
 
 ### 3.2 Map and inspection (Scenarios C, K)
-1. Fit the map ([ ]). **Expected:** Westeros fills the map area from top to bottom and matches
-   `build/map_preview.png` from the map preview tool: flat house colours with no shading, the
-   black Wall band and Gift, grey Beyond the Wall, nine crests and "HOUSE / NAME" labels, the
-   ocean #3D4A63, no gaps between regions.
+1. Fit the map ([ ]). **Expected:** Westeros fills the map area from top to bottom; each of the
+   nine realms is one solid colour with its name, a grey Wall band and Gift, grey Beyond the Wall,
+   no crests, a muted grey-green sea and no gaps between regions.
 2. Drag to pan, scroll to zoom, and use the + / − / [ ] buttons. **Expected:** smooth movement at
    60 frames per second (check with Shift+F5 or the MicroProfiler); borders and labels stay sharp;
-   castle icons appear from a medium zoom and their names closer in; zoomed further in, the house
-   colours, crests and house names fade into the atlas look (§3.13); the view cannot be zoomed out
+   a little way in, the realms fall into named duchies (§3.13); castle names appear closer in;
+   the view cannot be zoomed out
    past the whole-map view or panned off into empty sea.
-3. Hover over land. **Expected:** the sub-territory brightens, the whole region gets a light outline,
-   and the tooltip names the region, its great house and the province's owner, development and
+3. Hover over land. **Expected:** the whole region gets a light outline (and zoomed in, the duchy
+   brightens), and the tooltip names the region, its ruling house and the province's owner, development and
    income. Moving to the sea clears it.
 4. Click the land of King's Landing, The Arbor and Moat Cailin (or their icons). **Expected:** the
    panel shows the matching name, owner, terrain, development and income (20.8, 5.8 and 0.7 gold
    per month), and the province gets a thick gold outline. Clicking the sea clears the selection.
 5. Switch between the Houses, Realm, Relations, Wealth, Terrain and Military map modes and toggle
-   "Sub-territory borders". **Expected:** the colours, legend and thin borders change.
+   "Duchy borders" (zoomed in). **Expected:** the colours, legend and thin borders change.
 6. Watch the Output window. **Expected:** no errors or warnings from the map.
 4. Hover over a province and over the treasury. **Expected:** tooltips with breakdowns.
 
@@ -319,7 +318,7 @@ smoothly. Westeros is tall and narrow and the map area is wide, so at the whole-
 still dark sea on both sides of it: that is expected. (To make Westeros cover the whole map area
 instead, see "Tuning" below.)
 1. **The first view.** Click "Lead House Stark". **Expected:** the map glides in, in under half a
-   second, from the whole of Westeros to Winterfell, still in the bright house colours.
+   second, from the whole of Westeros to Winterfell, showing named duchies.
 2. **The whole map.** Click [ ] (bottom right of the map). **Expected:** the map glides out until
    Westeros fills the whole height of the map area: the snow beyond the Wall touches the top edge
    and there is only a thin strip of sea below the tip of Dorne, with dark sea on both sides of
@@ -334,24 +333,12 @@ instead, see "Tuning" below.)
    little so that Westeros stays on screen, so Pyke ends up a short way from the pointer. Zoomed
    in, hold the left button to drag the map and scroll while dragging. **Expected:** the map zooms
    and keeps following the pointer. Lines, names and icons stay crisp at every zoom, never blurry.
-4. **From political map to atlas.** Keep zooming in slowly over the Riverlands. **Expected:** from
-   a little past the first view's zoom (about 2.3 times the whole-map view), the bright house
-   colours start to fade into muted land colours, like an old printed atlas, and the crests and
-   the big "HOUSE TULLY"-style names fade away. About halfway, the thick black borders between the
-   kingdoms turn into thin lines in each house's colour (blue around the Riverlands, red around
-   the Westerlands, and so on) and the thin lines between sub-territories disappear. Zoomed in
-   further, the land shows its own colours, one per province: white snow beyond the Wall and an
-   icy Wall, the cold grey-green North with a dark wolfswood, the dark green-brown marsh of the
-   Neck around Moat Cailin, grey rock for the Iron Islands, lush green Riverlands, the Vale green
-   (its mountain provinces a greyer green), green-brown Westerlands hills, the Reach rich green
-   (its farmlands a golden green), soft green Crownlands, dark green Stormlands forest, and Dorne
-   sand and ochre (its mountain provinces, the Red Mountains, tinted reddish brown). **Expected:**
-   nothing looks neon, and the thin dark outlines of Beyond the Wall, the Wall, the Gift and the
-   Stepstones remain. (The mountain ranges, forests and rivers themselves come with Part C.)
-5. **Hovering in the atlas.** Move the pointer over the Riverlands. **Expected:** a thicker blue
-   outline appears around the whole region and it gets a faint blue tint; the tooltip still names
-   the region, its great house and the province. Move the pointer to the sea. **Expected:** the
-   outline and tint go away.
+4. **From realms to duchies.** Click [ ], then scroll in slowly. **Expected:** at first each realm
+   is one solid colour with a big name. After two or three notches the realm names fade, and each
+   realm splits into duchies: lighter and darker shades of the same colour, with thin borders and
+   the duchy's name. Your own lands have a thin gold outline around them as a whole.
+5. **Hovering.** Zoomed out, move the pointer over the Riverlands: the region gets a light outline.
+   Zoomed in: only the duchy under the pointer brightens as well. Moving to the sea clears both.
 6. **Panning limits close in.** Zoomed in, drag the map as far as you can in every direction.
    **Expected:** it always stops with the coast and a strip of sea in view (at the top, the edge of
    the snow); on the east it stops just past the Stepstones; you can never drag into empty space.
@@ -359,18 +346,16 @@ instead, see "Tuning" below.)
    (about a fifth of a second), and after + + − − you are back at the whole-map view. Click +
    three times quickly. **Expected:** it zooms in three steps without waiting for each glide.
    Click [ ]: it glides back to the whole map.
-8. **Map modes when zoomed in.** Zoom in to the atlas and click Realm, then Relations, Wealth and
-   Military. **Expected:** these keep their flat data colours, the black borders and the crests at
-   every zoom (no atlas). Click Terrain. **Expected:** the land shows the same colours as the
-   atlas, also when zoomed out (where Beyond the Wall turns white); the legend shows a colour for
-   each terrain type in two columns, then "Dorne: desert", "The Red Mountains" and "Beyond the
-   Wall: snow". Click Houses: the house colours come back when zoomed out.
+8. **Map modes when zoomed in.** Zoom in and click Realm, then Relations, Wealth and Military.
+   **Expected:** these keep their flat data colours with duchy borders at every zoom. Click
+   Terrain. **Expected:** the land's own colours and, zoomed in, an atlas with a pale sea and
+   thin kingdom borders in the house colours; hovering there tints the region. Click Houses.
    While zooming and dragging, the colours stay under the borders, icons and crests with no
    trailing or doubled image, and no thin lines appear across the land where tiles meet.
 9. **Armies at every zoom.** Raise Winterfell's levies (§3.11 step 2) and order the army to Moat
    Cailin. Zoom from the whole map to the closest zoom and back. **Expected:** the banner keeps
    its size on screen and stays just above the army's place at every zoom; its dotted route stays
-   on the road; a click on the banner selects the army in the atlas look too.
+   on the road; a click on the banner selects the army zoomed in too.
 10. **Flying from the panels.** In the Military tab click the army's name in the list; in the
    province panel click a neighbouring province; in the Realm tab click one of your holdings.
    **Expected:** each time the map glides to it.

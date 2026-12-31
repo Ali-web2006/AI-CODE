@@ -137,6 +137,20 @@ return function(t)
 		expect.anyContains(report.errors, "character 'jaime_lannister': spouse link to 'cersei_lannister' is not reciprocated")
 	end)
 
+	t.test("validator rejects a liege that does not exist or is itself sworn to another", function()
+		local houses = fx.TableUtil.deepCopy(fx.Content.raw.houses)
+		for _, house in houses do
+			if house.id == "frey" then
+				house.liege = "targaryen"
+			elseif house.id == "tully" then
+				house.liege = "bolton" -- Bolton is sworn to Stark
+			end
+		end
+		local report = ContentValidator.validate(rawInput({ houses = houses }), bookmark, fx.GameConfig)
+		expect.anyContains(report.errors, "house 'frey': liege 'targaryen' is not a house")
+		expect.anyContains(report.errors, "house 'tully': liege 'bolton' is itself sworn to another house")
+	end)
+
 	t.test("validator reports broken unit compositions and unit definitions", function()
 		local military = fx.TableUtil.deepCopy(fx.Content.raw.military)
 		military.compositions.stark.dragons = 0.1 -- no such unit

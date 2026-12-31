@@ -339,21 +339,22 @@ field by field).
   One `UIScale` fits the 1280×720 design to any screen. Below 1100 virtual pixels of width, a
   compact layout narrows the navigation rail and the panel, which can also be hidden. Each panel
   updates in isolation, so one failing view cannot stop the others.
-* `MapController` draws `Data/World/MapData` (outlines, palettes, crests, locations). Every
+* `MapController` draws `Data/World/MapData` (outlines, locations). Every
   tunable value of the map lives in `UI/MapConfig`, the one tuning file of the 2D map (framing,
-  zoom levels, camera, border weights, label and crest sizes, map mode colours, the atlas look
-  and the land palette); `tools/render_map_preview.py` mirrors its political drawing values.
+  zoom levels, camera, sea, duchy shades, border weights, label sizes, map mode colours, the
+  atlas look and the land palette).
   * Layers inside the map container, bottom to top: `AtlasFills`, `Fills`, `DragCatcher`,
     `Canvas`, then the overlay (map modes, legend, zoom buttons).
   * Fills: Roblox GUI has no polygon fill, so `ViewportFrame`s look straight down at flat
     triangles (`UI/FlatTriangles`: two WedgeParts per triangle, full ambient light, so colours
     are exact), one model per sub-territory and special feature, named by its id. Outlines are
     triangulated by `Shared/Util/Polygon` (ear clipping) once at startup.
-  * AtlasFills: the same triangles in the atlas look: each sub-territory in its province's lore
-    colour (`MapConfig.terrainColor`, from its region's look and its game terrain type, varied by
-    a few per cent of lightness by shade) and the special features in `MapConfig.featureColor`,
-    on the pale atlas sea (the container's background, which fades to it). Visible only while the
-    atlas is in view.
+  * Two layers: `Fills` (seen zoomed out) holds each province's realm colour, or the data mode's;
+    `AtlasFills` (seen zoomed in) holds its duchy shade, or in the Terrain mode its lore colour
+    (`MapConfig.terrainColor`, `featureColor`). A province's realm colour comes from its live
+    owner: the owner's `liege` (or itself) against the region's great house.
+  * Duchy borders, selection and own-land outlines come from `Polygon.unionOutline`, which joins
+    a province's sub-territories by cancelling their shared edges.
   * Tiles: both looks are map-sized frames cut into `MapConfig.Tiles` (4 × 7) viewports, placed
     in scale units. **A tile's camera never moves.** Roblox redraws a `ViewportFrame` late when
     its camera moves, so a camera following the view left the colours trailing behind the borders
@@ -363,26 +364,18 @@ field by field).
     again as many WedgeParts, because triangles on a tile edge are drawn in both tiles.
   * Canvas: a map-sized frame moved and resized with the view. Its children are placed in scale
     units, so panning and zooming need no per-element work: borders and highlights (`Path2D`,
-    constant on-screen width), crests (`UI/SigilView`), location icons (`UI/MapIcons`) and labels.
+    constant on-screen width), location icons (`UI/MapIcons`) and realm and duchy names.
     The canvas and the two fill frames get the same whole-pixel position and size.
   * Zoom levels (`MapConfig.Zoom`): every threshold is a multiple of the whole-map zoom of the
-    active `FitMode` (2.3 = zoomed in 2.3 times from the whole-map view), so the whole-map view
-    is political on any screen and in either fit mode; `MapConfig.blend(relativeZoom)` eases
-    from 0 to 1 across the blend zone and `MapConfig.level(relativeZoom)` names the level. Zooms
-    about on-screen size stay in pixels per map unit: `View.MaxZoom`, the crest and location
-    zooms, and `UI/ArmyLayer`'s route-dot buckets. Political below `BlendStart`; across the blend
-    zone the political picture fades out over the atlas through each tile's `ImageTransparency`
-    (no per-triangle work) while the sea behind fades to the atlas colour, and
-    crests and the great-house labels (with their halos) fade in `BlendSteps` steps and hide at
-    the end. Path2D strokes cannot be made transparent, so outlines switch layers instead of
-    fading: once the fade reaches `BorderSwitch` (0.5, the middle of the zone) the black region
-    and sub-territory borders give way to `KingdomBorders` (every region in its ruling house's
-    colour), and hovering a region shows its `KingdomHover_<regionId>` outline and tints its
-    atlas triangles toward the house colour (the faint fill) instead of the political glow and
-    brightening. The atlas, notable and close levels are thresholds for the settlements of the
-    later parts of the map upgrade. The blend applies in the houses and terrain modes only; the
-    data modes stay political at every zoom. `MapController.zoomLevel()` and
-    `MapController.blend()` report the state for later parts.
+    active `FitMode`, so the whole-map view shows the realms on any screen;
+    `MapConfig.blend(relativeZoom)` eases from 0 to 1 across the blend zone (1.25 to 1.6) and
+    `MapConfig.level` names the level. Across the zone the top layer fades through each tile's
+    `ImageTransparency` (no per-triangle work) and the realm names fade; past `BorderSwitch`
+    duchy names and borders replace them and hovering lights one duchy. In the Terrain mode the
+    black borders then give way to `KingdomBorders` in the house colours, with a kingdom outline
+    and faint fill on hover, and the sea fades to the atlas colour. The data modes keep their
+    colours at every zoom. `MapController.zoomLevel()` and `MapController.blend()` report the
+    state.
   * Camera: the view is framed by `MapConfig.View.Bounds` (Westeros with a sea margin). The
     whole-map zoom fits the frame's height to the map area (or, with `FitMode = "fill"`, covers
     the area); the zoom ranges from it (times `MinZoomFactor`) to `MaxZoom`, or to the Close
@@ -405,7 +398,7 @@ field by field).
     resized), the map point in the middle stays there at the same zoom, unless that zoom is now
     below the whole-map view, which then refits.
   * Interaction: hover hit-tests the sub-territories (bounding box, then point in polygon) to
-    brighten one, outline its region and feed the tooltip; a click selects the sub-territory's
+    outline its region, light up its duchy and feed the tooltip; a click selects the sub-territory's
     province through `onSelect`, exactly as the old province markers did.
   * Six map modes: houses, realm, relations, wealth, terrain and military. The terrain mode uses
     the same lore palette as the atlas (also for the special features). The mode buttons are

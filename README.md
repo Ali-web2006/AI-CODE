@@ -54,12 +54,11 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
     + / − / [ ] buttons; choosing a province or an army in a panel flies the map there. The map
     is drawn from vector shapes, not pictures, so borders, names and icons stay sharp at every
     zoom.
-  * Zoom levels. From afar it is the political map of the nine great houses: flat house colours,
-    crests, castles and ports, hover highlights. Zooming in crosses a blend zone where the house
-    colours fade into an atlas of the land and become thin kingdom borders in each house's
-    colour (hovering a region then gives it a faint fill in that colour). Closer still is the
-    atlas, where settlements will appear with the next parts of the map upgrade.
-  * The atlas and the Terrain map mode share one muted palette of the land, one colour per
+  * Two levels. Zoomed out, each great realm is one solid colour with its name across it.
+    Zooming in a little, each realm falls into its duchies (the game's provinces), each with its
+    own shade, border and name. Colours follow who holds the land: a conquered province takes
+    the conqueror's colour, and vassals (Frey, Bolton) show as part of their liege's realm.
+  * The Terrain map mode, zoomed in, is an atlas of the land in one muted palette, one colour per
     province: snow beyond the Wall, the cold grey-green North, the marshes of the Neck, the grey
     Iron Islands, the lush Riverlands, the Vale's green valleys (its mountain provinces greyer),
     the green-brown Westerlands, the rich green Reach (its farmlands golden green), the soft green

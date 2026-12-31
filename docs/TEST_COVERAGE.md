@@ -2,8 +2,9 @@
 
 ## Results at the audit (commit `3767a3e`)
 
-Since M2: 165 scenario tests (A-O) pass, the server's services are tested with stand-ins for
-Roblox (`n_adapters.spec.luau`), and save safety and army integrity have their own scenarios.
+Since M2 and the two-level map: 168 scenario tests (A-O) pass, the server's services are tested
+with stand-ins for Roblox (`n_adapters.spec.luau`), and save safety and army integrity have their
+own scenarios.
 
 `./scripts/verify.sh` passes in a fresh container:
 

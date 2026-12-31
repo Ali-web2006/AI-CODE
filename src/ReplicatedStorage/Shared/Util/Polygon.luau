@@ -190,4 +190,69 @@ function Polygon.triangulate(path: Path): { number }
 	return out
 end
 
+--[[
+	The outline of the union of simple polygons that meet along shared edges (identical end points):
+	the edges belonging to only one of them, stitched into closed loops. Every polygon is walked the
+	same way round, so a shared edge appears once in each direction and the two cancel.
+]]
+function Polygon.unionOutline(paths: { Path }): { Path }
+	local edges: { { number } } = {}
+	local waiting: { [string]: number } = {} -- directed edges not yet cancelled
+	for _, path in paths do
+		local n = #path // 2
+		local reversed = Polygon.signedArea2(path) < 0
+		for i = 1, n do
+			local j = i % n + 1
+			local a, b = if reversed then j else i, if reversed then i else j
+			local ax, ay, bx, by = path[2 * a - 1], path[2 * a], path[2 * b - 1], path[2 * b]
+			local back = `{bx},{by}>{ax},{ay}`
+			if (waiting[back] or 0) > 0 then
+				waiting[back] -= 1
+			else
+				local forth = `{ax},{ay}>{bx},{by}`
+				waiting[forth] = (waiting[forth] or 0) + 1
+				table.insert(edges, { ax, ay, bx, by })
+			end
+		end
+	end
+
+	local from: { [string]: { { number } } } = {} -- surviving edges by their start point
+	local kept: { { number } } = {}
+	for index = #edges, 1, -1 do
+		local edge = edges[index]
+		local name = `{edge[1]},{edge[2]}>{edge[3]},{edge[4]}`
+		if (waiting[name] or 0) > 0 then
+			waiting[name] -= 1
+			local start = `{edge[1]},{edge[2]}`
+			from[start] = from[start] or {}
+			table.insert(from[start], edge)
+			table.insert(kept, edge)
+		end
+	end
+
+	local loops: { Path } = {}
+	local used: { [{ number }]: boolean } = {}
+	for _, first in kept do
+		local edge: { number }? = first
+		local loop: Path = {}
+		while edge and not used[edge] do
+			used[edge] = true
+			table.insert(loop, edge[1])
+			table.insert(loop, edge[2])
+			local after: { number }? = nil
+			for _, candidate in from[`{edge[3]},{edge[4]}`] or {} do
+				if not used[candidate] then
+					after = candidate
+					break
+				end
+			end
+			edge = after
+		end
+		if #loop >= 6 then
+			table.insert(loops, loop)
+		end
+	end
+	return loops
+end
+
 return Polygon

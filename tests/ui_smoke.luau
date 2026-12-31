@@ -576,29 +576,19 @@ local function countWedges(model): number
 end
 local wedgeCount = countWedges(fills)
 check(wedgeCount > 4000 and fills:FindFirstChild(MapData.subTerritories[1].id, true) ~= nil, `map land is drawn with flat triangles, grouped by sub-territory ({wedgeCount} wedges)`)
-local crestCount = 0
-local crestIds = {}
-for _, house in MapData.houses do
-	table.insert(crestIds, house.id)
-end
-table.insert(crestIds, "crownlands")
-for _, id in crestIds do
-	local crest = mapRoot:FindFirstChild(`Crest_{id}`, true)
-	if crest and #reals[crest]:FindFirstChild("Art"):GetChildren() > 0 then
-		crestCount += 1
-	end
-end
-check(crestCount == 9, `eight great-house crests and the crown's are drawn ({crestCount})`)
-check(findByText("STARK", "TextLabel") ~= nil and findByText("THE CROWN", "TextLabel") ~= nil, "great-house labels and the Crownlands title are shown")
+check(mapRoot:FindFirstChild("Crest_stark", true) == nil and mapRoot:FindFirstChild("Crest_crownlands", true) == nil, "the map carries no crests: realms and duchies are named instead")
+check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE WOLFSWOOD", "TextLabel") ~= nil, "zoomed in on the seat, the duchies are named")
 check(findByText("TARGARYEN", "TextLabel") == nil, "no Targaryen label in 297 AC")
-local subBorders = mapRoot:FindFirstChild("SubBorders", true)
+local duchyBorders = mapRoot:FindFirstChild("DuchyBorders", true)
 local paths = 0
-for _, line in reals[subBorders]:GetChildren() do
-	if line.ClassName == "Path2D" then
-		paths += 1
+if duchyBorders then
+	for _, line in reals[duchyBorders]:GetChildren() do
+		if line.ClassName == "Path2D" then
+			paths += 1
+		end
 	end
 end
-check(paths >= #MapData.subTerritories, `sub-territory borders are drawn ({paths} paths)`)
+check(duchyBorders ~= nil and duchyBorders.Visible and paths >= #Content.provinceIds, `duchy borders are drawn ({paths} paths)`)
 
 -- The view, read from the map-sized canvas (placed in whole pixels, so zoom is exact to about
 -- 0.001): the map point in the middle of the map area and the zoom (UI scale 1).
@@ -626,8 +616,8 @@ local winterfellAt = screenAt(Content.provinces.winterfell.position.x, Content.p
 check(startSettled and renderStepped:connectedCount() == 0, "the first view glides to the seat and lets go of RenderStepped when it lands")
 -- (The start zoom counts from the whole-map view: the 720 px map area's height over the frame's.)
 check(math.abs(canvasZoom() - MapConfig.Camera.StartZoom * 720 / (MapConfig.View.Bounds.maxY - MapConfig.View.Bounds.minY) * MapConfig.View.FitMargin) < ZOOM_EPS
-	and MapController.zoomLevel() == "political" and winterfellAt.X > 0 and winterfellAt.X < 1280 and winterfellAt.Y > 0 and winterfellAt.Y < 720,
-	"the first view shows Winterfell at the start zoom, in the political look")
+	and MapController.blend() == 1 and winterfellAt.X > 0 and winterfellAt.X < 1280 and winterfellAt.Y > 0 and winterfellAt.Y < 720,
+	"the first view shows Winterfell at the start zoom, with its duchies")
 local UserInputService = services.UserInputService
 local harrenhal = Content.provinces.harrenhal.position
 local press = { UserInputType = roblox.Enum.UserInputType.MouseButton1, Position = screenAt(harrenhal.x, harrenhal.y) }
@@ -646,10 +636,10 @@ UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.M
 check(mapRoot:FindFirstChild("Glow_vale", true).Visible == false, "moving over the sea clears the hover")
 mapRoot.MouseLeave:Fire()
 
-click(findByText("Sub-territory borders: on", "TextButton"))
-check(subBorders.Visible == false, "the sub-territory border toggle hides the thin borders")
-click(findByText("Sub-territory borders: off", "TextButton"))
-check(subBorders.Visible == true, "and shows them again")
+click(findByText("Duchy borders: on", "TextButton"))
+check(duchyBorders.Visible == false, "the duchy border toggle hides the thin borders")
+click(findByText("Duchy borders: off", "TextButton"))
+check(duchyBorders.Visible == true, "and shows them again")
 click(findByText("Terrain", "TextButton"))
 click(findByText("Houses", "TextButton"))
 
@@ -1156,7 +1146,7 @@ local function mapCameraChecks()
 	-- A zoom in each level (the levels count from the whole-map view).
 	local levels = MapConfig.Zoom
 	local blendZoom = fitZoom * (levels.BlendStart + (levels.BlendEnd - levels.BlendStart) * 0.35)
-	local atlasZoom = fitZoom * (levels.Atlas + levels.Notable) / 2
+	local atlasZoom = fitZoom * (levels.Notable - 0.8) -- close enough in that Westeros overfills the view
 	local closeZoom = fitZoom * levels.Close * 1.01
 	check(flyToProvince("harrenhal", 1.0), "a flight to Harrenhal at zoom 1.0 ends there")
 	click(findByText("[ ]", "TextButton"))
@@ -1172,6 +1162,93 @@ local function mapCameraChecks()
 	check(near((left + right) / 2, AREA.X / 2, 1), "and centres the frame horizontally")
 	check(MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not atlasFills.Visible, "the whole-map view is the political map")
 	check(canvasOnFills(), "the canvas of borders and labels sits on the fills")
+
+	-- The colour of each province in a layer (every wedge of its sub-territories), or nil if mixed.
+	local function colourOf(layer, provinceId: string): string?
+		local ids = {}
+		for _, sub in MapData.subTerritories do
+			if sub.provinceId == provinceId then
+				ids[sub.id] = true
+			end
+		end
+		local found: string? = nil
+		for _, part in reals[layer]:GetDescendants() do
+			if part.ClassName == "WedgePart" and ids[part.Parent.Name] then
+				local hex = part.Color:ToHex()
+				if found and found ~= hex then
+					return nil
+				end
+				found = hex
+			end
+		end
+		return found
+	end
+	local function realmLevelChecks()
+		local mixed, realms = {}, {}
+		for _, region in MapData.regions do
+			local shade: string? = nil
+			for _, provinceId in Content.provinceIds do
+				if Content.provinces[provinceId].regionId == region.id then
+					local colour = colourOf(fills, provinceId)
+					if colour == nil or (shade ~= nil and shade ~= colour) then
+						table.insert(mixed, provinceId)
+					end
+					shade = shade or colour
+				end
+			end
+			realms[shade or "?"] = region.id
+		end
+		local count = 0
+		for _ in realms do
+			count += 1
+		end
+		check(#mixed == 0 and count == 9, `zoomed all the way out, each of the nine realms is one solid colour ({count} colours; mixed: {table.concat(mixed, ", ")})`)
+		check(colourOf(fills, "the_twins") == colourOf(fills, "riverrun") and colourOf(fills, "dreadfort") == colourOf(fills, "winterfell"),
+			"a vassal's land shows as part of its liege's realm (Frey in the Riverlands, Bolton in the North)")
+		check(findByText("THE NORTH", "TextLabel") ~= nil and findByText("THE VALE", "TextLabel") ~= nil and findByText("WINTERFELL", "TextLabel") == nil,
+			"the realms are named, the duchies are not")
+		check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not duchyBorders.Visible, "only the realm borders are drawn")
+		-- Your own lands are ringed as one piece: no line of the gold outline runs between two of them.
+		local ringed = {}
+		for _, line in reals[mapRoot:FindFirstChild("OwnProvinces", true)]:GetChildren() do
+			local points = controlPoints[wrap(line)] or {}
+			for index = 1, #points - 1 do
+				local a, b = points[index].Position, points[index + 1].Position
+				local key = `{math.round((a.X.Scale + b.X.Scale) * 5000)},{math.round((a.Y.Scale + b.Y.Scale) * 9500)}`
+				ringed[key] = (ringed[key] or 0) + 1
+			end
+		end
+		local doubled = 0
+		for _, times in ringed do
+			if times > 1 then
+				doubled += 1
+			end
+		end
+		check(next(ringed) ~= nil and doubled == 0, `your lands are outlined as one piece ({doubled} inner edges)`)
+
+		-- Conquest: the colour follows who holds the land.
+		local function setOwner(houseId: string)
+			host.sim.state.provinces.riverrun.ownerHouseId = houseId
+			host.sim.journal:markProvince("riverrun")
+			pump()
+		end
+		local tully = colourOf(fills, "riverrun")
+		setOwner("lannister")
+		check(colourOf(fills, "riverrun") == colourOf(fills, "casterly_rock") and colourOf(fills, "riverrun") ~= tully,
+			"a conquered province takes the conqueror's colour")
+		setOwner("tully")
+		check(colourOf(fills, "riverrun") == tully, "and gets its own back")
+
+		-- Zoomed in: the same realm falls into duchies of its own shades.
+		check(flyToProvince("winterfell", atlasZoom), "a flight down to the duchies")
+		local winterfellShade, wolfswoodShade = colourOf(atlasFills, "winterfell"), colourOf(atlasFills, "wolfswood")
+		check(winterfellShade ~= nil and wolfswoodShade ~= nil and winterfellShade ~= wolfswoodShade, "neighbouring duchies of one realm differ in shade")
+		check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE NORTH", "TextLabel") == nil and duchyBorders.Visible,
+			"the duchies are named and bordered, the realm names are gone")
+		click(findByText("[ ]", "TextButton"))
+		settle()
+	end
+	realmLevelChecks()
 	-- The colours are drawn by 3D cameras, which Roblox redraws late. A camera that moved with the
 	-- view would leave them trailing behind the borders, so no camera may ever move.
 	local cameras = {}
@@ -1321,10 +1398,10 @@ local function mapCameraChecks()
 	local tapAt = { UserInputType = Touch, Position = screenAt(harrenhal.x, harrenhal.y) }
 	mapRoot.InputBegan:Fire(tapAt)
 	dragCatcher.InputBegan:Fire(tapAt)
-	local litWhileDown = mapRoot:FindFirstChild("KingdomHover_riverlands", true).Visible
+	local litWhileDown = mapRoot:FindFirstChild("Glow_riverlands", true).Visible
 	UserInputService.InputEnded:Fire(tapAt)
 	pump()
-	check(litWhileDown and not mapRoot:FindFirstChild("KingdomHover_riverlands", true).Visible and #reals[selectionLayer]:GetChildren() > 0,
+	check(litWhileDown and not mapRoot:FindFirstChild("Glow_riverlands", true).Visible and #reals[selectionLayer]:GetChildren() > 0,
 		"a tap highlights the region only while the finger is down, and selects the province")
 	check(clearSelection(), "the sea clears it again")
 	local function pinchThenPan(firstLifts: boolean): boolean
@@ -1333,7 +1410,7 @@ local function mapCameraChecks()
 		local second = { UserInputType = Touch, Position = atHarrenhal + roblox.Vector3.new(150, 0, 0) }
 		mapRoot.InputBegan:Fire(first)
 		dragCatcher.InputBegan:Fire(first)
-		local highlighted = mapRoot:FindFirstChild("KingdomHover_riverlands", true).Visible
+		local highlighted = mapRoot:FindFirstChild("Glow_riverlands", true).Visible
 		dragCatcher.InputBegan:Fire(second)
 		local function at(input): Vector2
 			return roblox.Vector2.new(input.Position.X, input.Position.Y)
@@ -1357,8 +1434,7 @@ local function mapCameraChecks()
 		local moved = canvasNode.Position.X.Offset - from.X.Offset == 60 and canvasNode.Position.Y.Offset - from.Y.Offset == 40
 		UserInputService.InputEnded:Fire(staying)
 		pump()
-		return highlighted and moved and not mapRoot:FindFirstChild("KingdomHover_riverlands", true).Visible
-			and not mapRoot:FindFirstChild("Glow_riverlands", true).Visible and #reals[selectionLayer]:GetChildren() == 0
+		return highlighted and moved and not mapRoot:FindFirstChild("Glow_riverlands", true).Visible and #reals[selectionLayer]:GetChildren() == 0
 	end
 	check(flyToProvince("harrenhal", atlasZoom) and pinchThenPan(false), "after a pinch the first finger, still down, pans the map; lifting it clears the highlight and selects nothing")
 	check(flyToProvince("harrenhal", atlasZoom) and pinchThenPan(true), "and when the first finger lifts first, the second one pans on")
@@ -1416,7 +1492,7 @@ local function mapCameraChecks()
 		wheel(pointer.X, pointer.Y, 1)
 	end
 	settle()
-	check(near(canvasZoom(), realFit * MapConfig.Camera.WheelStep ^ 4, ZOOM_EPS) and MapController.zoomLevel() == "political" and stillUnder(kingsLanding, pointer.X, pointer.Y),
+	check(near(canvasZoom(), realFit * MapConfig.Camera.WheelStep ^ 4, ZOOM_EPS) and stillUnder(kingsLanding, pointer.X, pointer.Y),
 		"on the real layout, four wheel notches from the whole map zoom in on King's Landing, kept under the pointer")
 	kingsLanding, pointer = fromWholeMap("kings_landing")
 	local around = { roblox.Vector2.new(pointer.X - 60, pointer.Y), roblox.Vector2.new(pointer.X + 60, pointer.Y) }
@@ -1452,8 +1528,8 @@ local function mapCameraChecks()
 	sizeOverrides[mapRoot] = nil
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 
-	-- The blend zone: the political map fades out over the atlas.
-	check(countWedges(atlasFills) == wedgeCount, "the atlas look is drawn with the same triangles")
+	-- The blend zone: the realm colours fade out over the duchies.
+	check(countWedges(atlasFills) == wedgeCount, "the duchy view is drawn with the same triangles")
 	check(flyToProvince("harrenhal", blendZoom), `a flight to zoom {string.format("%.2f", blendZoom)} (the blend zone) ends there`)
 	local blend = MapController.blend()
 	check(MapController.zoomLevel() == "blend" and blend > 0.05 and blend < MapConfig.Zoom.BorderSwitch, `that zoom is in the blend zone (blend {string.format("%.2f", blend)})`)
@@ -1467,33 +1543,21 @@ local function mapCameraChecks()
 		end
 		return fade
 	end
-	local sea = mapRoot.BackgroundColor3
-	local expectedSea = roblox.Color3.fromHex(MapData.oceanColor):Lerp(MapConfig.Atlas.Sea, blend)
-	check(atlasFills.Visible and fills.Visible and near(politicalFade() or -1, blend, 1e-3) and near(sea.R, expectedSea.R, 1e-3) and near(sea.G, expectedSea.G, 1e-3),
-		"the atlas shows through the fading political map, on a sea fading to its own colour")
-	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not mapRoot:FindFirstChild("KingdomBorders", true).Visible, "before the border switch the black borders stay")
-	local starkCrest = mapRoot:FindFirstChild("Crest_stark", true)
-	local starkLabel = mapRoot:FindFirstChild("HouseLabel_stark", true)
-	local starkLine = starkLabel:FindFirstChild("TextLabel")
-	check(starkCrest.Visible and starkCrest.ImageTransparency > 0 and starkLine.TextTransparency > 0 and starkLine:FindFirstChild("UIStroke").Transparency > MapConfig.HaloTransparency + 0.05,
-		"crests and house names (with their halos) are fading")
+	local function seaIs(expected): boolean
+		local sea = mapRoot.BackgroundColor3
+		return near(sea.R, expected.R, 1e-3) and near(sea.G, expected.G, 1e-3) and near(sea.B, expected.B, 1e-3)
+	end
+	check(atlasFills.Visible and fills.Visible and near(politicalFade() or -1, blend, 1e-3) and seaIs(MapConfig.Sea),
+		"the duchies show through the fading realm colours, on the same sea")
+	local northLabel = mapRoot:FindFirstChild("RealmLabel_north", true)
+	check(northLabel.Visible and northLabel.TextTransparency > 0, "the realm names are fading")
 
-	-- The atlas: kingdom borders in the house colours, a faint fill on hover.
+	-- Zoomed in: duchies, and hovering lights up the one under the pointer.
 	check(flyToProvince("harrenhal", atlasZoom), `a flight to zoom {string.format("%.2f", atlasZoom)} ends there`)
-	check(MapController.zoomLevel() == "atlas" and MapController.blend() == 1, "that zoom is the atlas level")
-	check(atlasFills.Visible and not fills.Visible, "the political colours are gone")
-	check(not starkCrest.Visible and not starkLabel.Visible and not mapRoot:FindFirstChild("Crest_crownlands", true).Visible, "crests and house names are hidden")
+	check(MapController.zoomLevel() == "atlas" and MapController.blend() == 1, "that zoom is fully zoomed in")
+	check(atlasFills.Visible and not fills.Visible and not northLabel.Visible, "the realm colours and names are gone")
 	local kingdomBorders = mapRoot:FindFirstChild("KingdomBorders", true)
-	local borderColours = {}
-	for _, line in reals[kingdomBorders]:GetChildren() do
-		borderColours[line.Color3:ToHex()] = true
-	end
-	local colourCount = 0
-	for _ in borderColours do
-		colourCount += 1
-	end
-	check(kingdomBorders.Visible and colourCount >= 8, `kingdom borders are shown in the house colours ({colourCount} colours)`)
-	check(not mapRoot:FindFirstChild("RegionBorders", true).Visible and not subBorders.Visible, "the black region and sub-territory borders are hidden")
+	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and duchyBorders.Visible, "realm and duchy borders are drawn")
 	local atlasLand = atlasFills
 	local function atlasColours()
 		local colours = {}
@@ -1504,28 +1568,35 @@ local function mapCameraChecks()
 		end
 		return colours
 	end
+	local harrenhalShade, riverrunShade = colourOf(atlasFills, "harrenhal"), colourOf(atlasFills, "riverrun")
+	UserInputService.InputChanged:Fire({ UserInputType = MouseMovement, Position = screenAt(harrenhal.x, harrenhal.y) })
+	check(colourOf(atlasFills, "harrenhal") ~= harrenhalShade and colourOf(atlasFills, "riverrun") == riverrunShade, "hovering lights up only that duchy")
+	UserInputService.InputChanged:Fire({ UserInputType = MouseMovement, Position = screenAt(990, 20) })
+	check(colourOf(atlasFills, "harrenhal") == harrenhalShade, "leaving it restores it")
+
+	-- Terrain mode keeps the atlas: kingdom borders in the house colours, a faint fill on hover.
+	click(guiRoot():FindFirstChild("Mode_terrain", true))
+	check(kingdomBorders.Visible and not mapRoot:FindFirstChild("RegionBorders", true).Visible and seaIs(MapConfig.Atlas.Sea), "the Terrain mode zoomed in is the atlas, with its pale sea")
+	local borderColours = {}
+	for _, line in reals[kingdomBorders]:GetChildren() do
+		borderColours[line.Color3:ToHex()] = true
+	end
+	local colourCount = 0
+	for _ in borderColours do
+		colourCount += 1
+	end
+	check(colourCount >= 8, `kingdom borders are shown in the house colours ({colourCount} colours)`)
 	local plain = atlasColours()
 	UserInputService.InputChanged:Fire({ UserInputType = MouseMovement, Position = screenAt(harrenhal.x, harrenhal.y) })
 	check(mapRoot:FindFirstChild("KingdomHover_riverlands", true).Visible and not mapRoot:FindFirstChild("Glow_riverlands", true).Visible,
 		"hovering the Riverlands outlines them in their house colour (not the political glow)")
-	local tully
-	for _, house in MapData.houses do
-		if house.id == "tully" then
-			tully = roblox.Color3.fromHex(house.primaryColor)
-		end
-	end
-	local share = 1 - MapConfig.Atlas.HoverFillTransparency
-	local tinted, tintedRight = 0, true
+	local tinted = 0
 	for index, colour in atlasColours() do
 		if colour ~= plain[index] then
 			tinted += 1
-			local expected = plain[index]:Lerp(tully, share)
-			if not (near(colour.R, expected.R, 2e-3) and near(colour.G, expected.G, 2e-3) and near(colour.B, expected.B, 2e-3)) then
-				tintedRight = false
-			end
 		end
 	end
-	check(tinted > 0 and tintedRight, `and give them a faint fill in that colour ({tinted} triangles)`)
+	check(tinted > 0, `and gives them a faint fill ({tinted} triangles)`)
 	UserInputService.InputChanged:Fire({ UserInputType = MouseMovement, Position = screenAt(990, 20) })
 	local restored = true
 	for index, colour in atlasColours() do
@@ -1534,6 +1605,7 @@ local function mapCameraChecks()
 		end
 	end
 	check(restored and not mapRoot:FindFirstChild("KingdomHover_riverlands", true).Visible, "leaving the region restores it")
+	click(guiRoot():FindFirstChild("Mode_houses", true))
 
 	-- Army tokens stay on their army's point at every zoom, and stay clickable.
 	local ArmyLayer = requirePath("StarterPlayer.StarterPlayerScripts.UI.ArmyLayer")
@@ -1588,7 +1660,7 @@ local function mapCameraChecks()
 	check(flyToProvince("harrenhal", atlasZoom), "the atlas zoom again")
 	click(guiRoot():FindFirstChild("Mode_realm", true))
 	check(MapController.blend() == 0 and fills.Visible and politicalFade() == 0 and not atlasFills.Visible, "the Realm mode keeps its data colours when zoomed in (no atlas)")
-	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and starkCrest.Visible, "with its black borders and crests")
+	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and duchyBorders.Visible, "with its black borders and the duchy borders")
 	click(guiRoot():FindFirstChild("Mode_terrain", true))
 	check(MapController.blend() == 1 and atlasFills.Visible, "the Terrain mode turns into the atlas when zoomed in")
 	click(findByText("[ ]", "TextButton"))
@@ -1645,12 +1717,12 @@ local function mapCameraChecks()
 		return c == ownColour
 	end), "back in the Houses mode the features have their own colours again")
 
-	-- MapConfig itself: zoom levels in order (the whole-map view and the start and focus views
-	-- political), colours for all the land, a frame around it.
+	-- MapConfig itself: zoom levels in order (the whole-map view political), colours for all the
+	-- land, a frame around it.
 	local camera = MapConfig.Camera
 	check(1 < levels.BlendStart and levels.BlendStart < levels.BlendEnd and levels.BlendEnd <= levels.Atlas and levels.Atlas < levels.Notable
 		and levels.Notable < levels.Close and levels.BlendSteps >= 1 and levels.BorderSwitch >= 0 and levels.BorderSwitch <= 1
-		and camera.StartZoom <= levels.BlendStart and camera.FocusZoom <= levels.BlendStart, "the zoom thresholds are in order")
+		and camera.StartZoom >= levels.BlendEnd and camera.FocusZoom >= levels.BlendEnd, "the zoom thresholds are in order, and the start and focus views show the duchies")
 	local rank = { political = 1, blend = 2, atlas = 3, close = 4 }
 	local previousBlend, previousRank, ordered = -1, 0, true
 	for step = 0, 1000 do

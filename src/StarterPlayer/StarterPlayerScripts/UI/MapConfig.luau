@@ -20,19 +20,18 @@
 	Run ./scripts/verify.sh afterwards: it checks that the zoom levels are still in order, that
 	the frame still holds all the land and that every region still reads as its look.
 	  View              what the whole-map view frames, how it fills the screen, the zoom limits
-	  Zoom              the zoom levels: Political (house colours) below BlendStart; the blend
-	                    zone, where the political colours fade out and the atlas look fades in;
-	                    Atlas; Notable; Close
+	  Zoom              the zoom levels: the great realms (one colour each) below BlendStart; the
+	                    blend zone, where they fade into their duchies; Atlas; Notable; Close
 	  Camera            how quickly the mouse wheel, the + / - buttons and flights move the view,
 	                    and where they go
-	  Political look    borders, hover, crests, house and feature labels, locations
+	  Political look    sea, realm and duchy colours, borders, hover, labels, locations
 	  Map mode colours  the colour ramps of the Wealth and Military map modes
 	  Palette           the colours of the land, region by region (muted, like an old printed
 	                    atlas). The atlas look and the Terrain map mode both use them
 	                    (terrainColor and featureColor below), so the two always agree
-	  Atlas look        its sea, the kingdom borders in the house colours, the hover fill
+	  Atlas look        the Terrain mode zoomed in: its sea, kingdom borders in the house colours,
+	                    the hover fill
 
-	tools/render_map_preview.py mirrors the political drawing values; keep the two in sync.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -90,24 +89,23 @@ MapConfig.Tiles = { columns = 4, rows = 7, overlap = 3 }
 
 MapConfig.Zoom = {
 	-- Every level is a multiple of the whole-map view's zoom: 1 = the whole map, 2 = twice as
-	-- close. (On the design layout, 2.3 is a zoom of 0.8 pixels per map unit.)
-	-- Below BlendStart the map is political: house colours, crests and house names. From
-	-- BlendStart to BlendEnd the political colours fade out and the atlas look fades in.
-	BlendStart = 2.3,
-	BlendEnd = 3.6,
-	-- How far the political colours have faded (0 = not at all, 1 = gone) when the black borders
-	-- give way to thin kingdom borders in the house colours, and the hover to an outline and a
-	-- faint fill in the house colour (0.5 = the middle of the blend zone).
+	-- close. (On the design layout, 1.25 is a zoom of 0.44 pixels per map unit.)
+	-- Below BlendStart each great realm is one solid colour with its name. From BlendStart to
+	-- BlendEnd the realm colours fade out over their duchies (the provinces).
+	BlendStart = 1.25,
+	BlendEnd = 1.6,
+	-- How far the blend has run (0 to 1) when the realm names give way to duchy names and borders.
+	-- In the Terrain mode the black borders then become kingdom borders in the house colours.
 	BorderSwitch = 0.5,
-	-- From Atlas: the full atlas look, with the major settlements (they come with Part C of the
-	-- map upgrade).
-	Atlas = 3.6,
+	-- From Atlas: fully zoomed in, with the major settlements (they come with Part C of the map
+	-- upgrade).
+	Atlas = 1.6,
 	-- From Notable: the next rank of settlements (Part C).
 	Notable = 5.2,
 	-- From Close: every settlement and its name (Part C).
 	Close = 7.5,
-	-- Crests and house names fade out across the blend zone in this many steps, so a smooth zoom
-	-- does not rewrite them on every frame.
+	-- Realm names fade out across the blend zone in this many steps, so a smooth zoom does not
+	-- rewrite them on every frame.
 	BlendSteps = 20,
 }
 
@@ -125,10 +123,10 @@ MapConfig.Camera = {
 	-- Seconds of a flight to a province, to an army or to the whole-map view (the [ ] button).
 	FlyTime = 0.45,
 	-- A flight to a province or an army chosen in a panel zooms in to at least this, as a
-	-- multiple of the whole-map view (below Zoom.BlendStart, so it stays political).
+	-- multiple of the whole-map view (past Zoom.BlendEnd, so it shows the duchies).
 	FocusZoom = 2.2,
 	-- The zoom of the first view of a campaign, centred on the house seat, as a multiple of the
-	-- whole-map view (political).
+	-- whole-map view (duchies).
 	StartZoom = 2.15,
 	-- A press that moves the pointer at least this many pixels is a drag, not a click.
 	ClickSlop = 4,
@@ -136,38 +134,46 @@ MapConfig.Camera = {
 
 -- Political look -----------------------------------------------------------------------------------
 
+-- The sea behind the political map: a muted grey-green, like old paper.
+MapConfig.Sea = hex("#8F988F")
+-- A realm's colour is its ruling house's mapColor (Data/Houses/HouseDefinitions), except here.
+MapConfig.RealmColors = {
+	crownlands = hex("#876181"),
+} :: { [string]: Color3 }
+-- Special features drawn differently from their colour in MapData.
+MapConfig.FeatureColors = {
+	the_wall = hex("#4C4A47"),
+	the_gift = hex("#69645A"),
+} :: { [string]: Color3 }
+-- The duchies of a realm are its colour made lighter (+) or darker (-) by these shares, in turn.
+MapConfig.DuchyShades = { 0, 0.16, -0.13, 0.08, -0.2, 0.24, -0.07 }
+
 -- Borders (Path2D strokes: constant on-screen width at every zoom, always opaque)
-MapConfig.SubBorder = { color = Color3.fromRGB(48, 48, 48), thickness = 1 } :: Stroke
-MapConfig.FeatureBorder = { color = Color3.fromRGB(48, 48, 48), thickness = 1 } :: Stroke
-MapConfig.RegionBorder = { color = Color3.fromRGB(14, 14, 14), thickness = 2 } :: Stroke
+MapConfig.DuchyBorder = { color = Color3.fromRGB(62, 49, 38), thickness = 1 } :: Stroke
+MapConfig.FeatureBorder = { color = Color3.fromRGB(62, 49, 38), thickness = 1 } :: Stroke
+MapConfig.RegionBorder = { color = Color3.fromRGB(36, 27, 20), thickness = 2 } :: Stroke
 MapConfig.RegionGlow = { color = Color3.fromRGB(255, 232, 160), thickness = 4 } :: Stroke
 MapConfig.RegionGlowCore = { color = Color3.fromRGB(255, 255, 255), thickness = 1.5 } :: Stroke
 MapConfig.Selection = { color = Color3.fromRGB(250, 214, 110), thickness = 3 } :: Stroke
--- The thin gold outline around the provinces your house holds.
+-- The thin gold outline around the lands your house holds.
 MapConfig.OwnProvinces = { color = Color3.fromRGB(201, 165, 76), thickness = 1.5 } :: Stroke
 
--- Hovered sub-territories are lightened toward white by this share.
+-- The hovered duchy is lightened toward white by this share.
 MapConfig.HoverLighten = 0.22
 
 -- The halo around map labels (house, feature and location names): 0 = solid, 1 = invisible.
 MapConfig.HaloTransparency = 0.1
 
--- Crests: CrestUnits map units wide, clamped to [CrestMin, CrestMax] pixels; past FadeFrom they
--- fade (up to FadeMax transparency at FadeTo) so the land underneath stays readable. In the
--- blend zone they also fade out with the political colours.
-MapConfig.CrestUnits = 110
-MapConfig.CrestMin = 40
-MapConfig.CrestMax = 84
-MapConfig.CrestFadeFrom = 1.0
-MapConfig.CrestFadeTo = 1.8
-MapConfig.CrestFadeMax = 0.55
+-- Realm names: their size is this share of the realm's size on screen (the square root of its
+-- area), clamped to [RealmTextMin, RealmTextMax] pixels. Shown while the realms are one colour.
+MapConfig.RealmTextScale = 0.12
+MapConfig.RealmTextMin = 12
+MapConfig.RealmTextMax = 40
 
--- Great-house labels: two lines ("HOUSE" above the name), shown in the political look and fading
--- out across the blend zone.
-MapConfig.HouseTextUnits = 40
-MapConfig.HouseTextMin = 13
-MapConfig.HouseTextMax = 24
-MapConfig.HouseLineRatio = 0.62 -- size of "HOUSE" relative to the name
+-- Duchy names: DuchyTextUnits map units high, clamped to [DuchyTextMin, DuchyTextMax] pixels.
+MapConfig.DuchyTextUnits = 22
+MapConfig.DuchyTextMin = 10
+MapConfig.DuchyTextMax = 17
 
 -- Special feature labels (The Wall, The Gift, Beyond the Wall).
 MapConfig.FeatureTextUnits = 30
@@ -176,7 +182,7 @@ MapConfig.FeatureTextMax = 18
 
 -- Locations: icons appear from LocationIconZoom, their small labels from LocationLabelZoom.
 MapConfig.LocationIconZoom = 0.45
-MapConfig.LocationLabelZoom = 0.75
+MapConfig.LocationLabelZoom = 1.6
 MapConfig.IconSize = 14
 MapConfig.LocationTextSize = 12
 

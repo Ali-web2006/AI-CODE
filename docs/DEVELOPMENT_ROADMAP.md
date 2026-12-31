@@ -28,6 +28,9 @@ the world feel alive; it needs things to do that matter.
 | M11 | 3D environments and asset pipeline | M9 | | Planned |
 | M12 | Content, multiplayer, optimisation | all | Phases 9, 10 | Planned |
 
+The two-level political map you sent references for (solid realms zoomed out, named duchies
+zoomed in) is implemented on the current shapes; M3 redraws the shapes underneath it.
+
 Map upgrade Parts B-D (settlements, terrain art, panels) are a visual track that can run beside M4
 onwards, **after M3** (decision D1). Decide the liege and title data shape before M5, so the AI is
 not built on "owner equals ruler of everything".
