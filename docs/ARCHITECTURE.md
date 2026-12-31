@@ -345,28 +345,34 @@ field by field).
   and the land palette); `tools/render_map_preview.py` mirrors its political drawing values.
   * Layers inside the map container, bottom to top: `AtlasFills`, `Fills`, `DragCatcher`,
     `Canvas`, then the overlay (map modes, legend, zoom buttons).
-  * Fills: Roblox GUI has no polygon fill, so a `ViewportFrame` looks straight down at flat
+  * Fills: Roblox GUI has no polygon fill, so `ViewportFrame`s look straight down at flat
     triangles (`UI/FlatTriangles`: two WedgeParts per triangle, full ambient light, so colours
     are exact), one model per sub-territory and special feature, named by its id. Outlines are
     triangulated by `Shared/Util/Polygon` (ear clipping) once at startup.
-  * AtlasFills: a second `ViewportFrame` with the same triangles in the atlas look: each
-    sub-territory in its province's lore colour (`MapConfig.terrainColor`, from its region's
-    look and its game terrain type, varied by a few per cent of lightness by shade) and the
-    special features in `MapConfig.featureColor`, on the pale atlas sea. It is visible only while
-    the atlas is in view, and its camera follows the political one.
+  * AtlasFills: the same triangles in the atlas look: each sub-territory in its province's lore
+    colour (`MapConfig.terrainColor`, from its region's look and its game terrain type, varied by
+    a few per cent of lightness by shade) and the special features in `MapConfig.featureColor`,
+    on the pale atlas sea (the container's background, which fades to it). Visible only while the
+    atlas is in view.
+  * Tiles: both looks are map-sized frames cut into `MapConfig.Tiles` (4 × 7) viewports, placed
+    in scale units. **A tile's camera never moves.** Roblox redraws a `ViewportFrame` late when
+    its camera moves, so a camera following the view left the colours trailing behind the borders
+    by up to a few hundred pixels while zooming. Panning and zooming now move and stretch the
+    frames exactly as the Canvas moves. Tiles also keep each view under Roblox's 1024-pixel
+    render limit up to about zoom 3.8; tiles off the screen are hidden. The cost is about half
+    again as many WedgeParts, because triangles on a tile edge are drawn in both tiles.
   * Canvas: a map-sized frame moved and resized with the view. Its children are placed in scale
     units, so panning and zooming need no per-element work: borders and highlights (`Path2D`,
     constant on-screen width), crests (`UI/SigilView`), location icons (`UI/MapIcons`) and labels.
-    GUI offsets are whole pixels, so the canvas is placed on the nearest pixel and both viewport
-    cameras are computed from the canvas as placed: fills and borders line up exactly.
+    The canvas and the two fill frames get the same whole-pixel position and size.
   * Zoom levels (`MapConfig.Zoom`): every threshold is a multiple of the whole-map zoom of the
     active `FitMode` (2.3 = zoomed in 2.3 times from the whole-map view), so the whole-map view
     is political on any screen and in either fit mode; `MapConfig.blend(relativeZoom)` eases
     from 0 to 1 across the blend zone and `MapConfig.level(relativeZoom)` names the level. Zooms
     about on-screen size stay in pixels per map unit: `View.MaxZoom`, the crest and location
     zooms, and `UI/ArmyLayer`'s route-dot buckets. Political below `BlendStart`; across the blend
-    zone the political picture fades out over the atlas through the viewport's
-    `ImageTransparency` and `BackgroundTransparency` (two properties, no per-triangle work), and
+    zone the political picture fades out over the atlas through each tile's `ImageTransparency`
+    (no per-triangle work) while the sea behind fades to the atlas colour, and
     crests and the great-house labels (with their halos) fade in `BlendSteps` steps and hide at
     the end. Path2D strokes cannot be made transparent, so outlines switch layers instead of
     fading: once the fade reaches `BorderSwitch` (0.5, the middle of the zone) the black region

@@ -349,6 +349,8 @@ instead, see "Tuning" below.)
    atlas, also when zoomed out (where Beyond the Wall turns white); the legend shows a colour for
    each terrain type in two columns, then "Dorne: desert", "The Red Mountains" and "Beyond the
    Wall: snow". Click Houses: the house colours come back when zoomed out.
+   While zooming and dragging, the colours stay under the borders, icons and crests with no
+   trailing or doubled image, and no thin lines appear across the land where tiles meet.
 9. **Armies at every zoom.** Raise Winterfell's levies (§3.11 step 2) and order the army to Moat
    Cailin. Zoom from the whole map to the closest zoom and back. **Expected:** the banner keeps
    its size on screen and stays just above the army's place at every zoom; its dotted route stays

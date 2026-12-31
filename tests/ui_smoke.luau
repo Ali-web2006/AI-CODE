@@ -565,7 +565,6 @@ local MapData = requirePath("ReplicatedStorage.Shared.Data.World.MapData")
 local Content = requirePath("ReplicatedStorage.Shared.Data.Content")
 local mapRoot = guiRoot():FindFirstChild("Map", true)
 local fills = mapRoot:FindFirstChild("Fills")
-local land = fills and fills:FindFirstChild("Land")
 local function countWedges(model): number
 	local count = 0
 	for _, part in reals[model]:GetDescendants() do
@@ -575,8 +574,8 @@ local function countWedges(model): number
 	end
 	return count
 end
-local wedgeCount = countWedges(land)
-check(wedgeCount > 4000 and land:FindFirstChild(MapData.subTerritories[1].id) ~= nil, `map land is drawn with flat triangles, grouped by sub-territory ({wedgeCount} wedges)`)
+local wedgeCount = countWedges(fills)
+check(wedgeCount > 4000 and fills:FindFirstChild(MapData.subTerritories[1].id, true) ~= nil, `map land is drawn with flat triangles, grouped by sub-territory ({wedgeCount} wedges)`)
 local crestCount = 0
 local crestIds = {}
 for _, house in MapData.houses do
@@ -601,14 +600,15 @@ for _, line in reals[subBorders]:GetChildren() do
 end
 check(paths >= #MapData.subTerritories, `sub-territory borders are drawn ({paths} paths)`)
 
--- The view, read exactly from the top-down camera of the map's fills (the canvas above them is
--- placed in whole pixels): the map point in the middle of the map area and the zoom (UI scale 1).
+-- The view, read from the map-sized canvas (placed in whole pixels, so zoom is exact to about
+-- 0.001): the map point in the middle of the map area and the zoom (UI scale 1).
+local ZOOM_EPS = 1e-3
 local function mapView()
-	local camera = fills:FindFirstChild("Camera")
+	local canvas = mapRoot:FindFirstChild("Canvas")
 	local area = mapRoot.AbsoluteSize
-	local position = camera.CFrame.Position
-	local zoom = area.Y / (2 * math.tan(math.rad(camera.FieldOfView) / 2) * position.Y)
-	return roblox.Vector2.new(position.X, position.Z), zoom, area
+	local zoom = canvas.Size.Y.Offset / MapData.height
+	local origin = roblox.Vector2.new(canvas.Position.X.Offset, canvas.Position.Y.Offset)
+	return (area / 2 - origin) / zoom, zoom, area
 end
 local function canvasZoom(): number
 	local _, zoom = mapView()
@@ -625,7 +625,7 @@ local MapConfig = requirePath("StarterPlayer.StarterPlayerScripts.UI.MapConfig")
 local winterfellAt = screenAt(Content.provinces.winterfell.position.x, Content.provinces.winterfell.position.y)
 check(startSettled and renderStepped:connectedCount() == 0, "the first view glides to the seat and lets go of RenderStepped when it lands")
 -- (The start zoom counts from the whole-map view: the 720 px map area's height over the frame's.)
-check(math.abs(canvasZoom() - MapConfig.Camera.StartZoom * 720 / (MapConfig.View.Bounds.maxY - MapConfig.View.Bounds.minY) * MapConfig.View.FitMargin) < 1e-6
+check(math.abs(canvasZoom() - MapConfig.Camera.StartZoom * 720 / (MapConfig.View.Bounds.maxY - MapConfig.View.Bounds.minY) * MapConfig.View.FitMargin) < ZOOM_EPS
 	and MapController.zoomLevel() == "political" and winterfellAt.X > 0 and winterfellAt.X < 1280 and winterfellAt.Y > 0 and winterfellAt.Y < 720,
 	"the first view shows Winterfell at the start zoom, in the political look")
 local UserInputService = services.UserInputService
@@ -1089,13 +1089,23 @@ local function mapCameraChecks()
 		local topLeft, bottomRight = screenAt(bounds.minX, bounds.minY), screenAt(bounds.maxX, bounds.maxY)
 		return topLeft.X, topLeft.Y, bottomRight.X, bottomRight.Y
 	end
-	-- The canvas (borders, labels, tokens) sits on the fills: the same origin, and the same size
-	-- to within a pixel (it is placed in whole pixels).
+	-- The colours' frames are placed exactly like the canvas of borders, labels and tokens.
 	local function canvasOnFills(): boolean
-		local _, zoom = mapView()
-		local origin = screenAt(0, 0)
-		return math.abs(canvasNode.Position.X.Offset - origin.X) <= 0.01 and math.abs(canvasNode.Position.Y.Offset - origin.Y) <= 0.01
-			and math.abs(canvasNode.Size.X.Offset - MapData.width * zoom) <= 1 and math.abs(canvasNode.Size.Y.Offset - MapData.height * zoom) <= 1
+		for _, layer in { fills, atlasFills } do
+			if layer.Position ~= canvasNode.Position or layer.Size ~= canvasNode.Size then
+				return false
+			end
+		end
+		return true
+	end
+	local function tiles(layer)
+		local found = {}
+		for _, node in reals[layer]:GetChildren() do
+			if node.ClassName == "ViewportFrame" then
+				table.insert(found, wrap(node))
+			end
+		end
+		return found
 	end
 	-- A press and release on a button without moving, then its activation (a click).
 	local function tap(button)
@@ -1107,7 +1117,7 @@ local function mapCameraChecks()
 	end
 	local function flyToProvince(provinceId: string, zoom: number): boolean
 		MapController.focusProvince(provinceId, zoom)
-		return settle() and near(canvasZoom(), zoom, 1e-6)
+		return settle() and near(canvasZoom(), zoom, ZOOM_EPS)
 	end
 	local function dragMap(dx: number, dy: number)
 		local press = { UserInputType = MouseButton1, Position = roblox.Vector3.new(640, 360, 0) }
@@ -1139,10 +1149,46 @@ local function mapCameraChecks()
 	check(math.log(1 / firstFrame) / math.log(1 / fitZoom) > 2 * (1 / 60) / MapConfig.Camera.FlyTime, "the glide starts quickly and slows down (eased)")
 	check(settle(), "the [ ] flight to the whole map ends and lets go of RenderStepped")
 	local left, top, right, bottom = frameEdges()
-	check(near(canvasZoom(), fitZoom, 1e-6) and near(top, 0, 1) and near(bottom, AREA.Y, 1), `the whole-map view fits the frame to the map area's height (zoom {string.format("%.3f", canvasZoom())})`)
+	check(near(canvasZoom(), fitZoom, ZOOM_EPS) and near(top, 0, 1) and near(bottom, AREA.Y, 1), `the whole-map view fits the frame to the map area's height (zoom {string.format("%.3f", canvasZoom())})`)
 	check(near((left + right) / 2, AREA.X / 2, 1), "and centres the frame horizontally")
 	check(MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not atlasFills.Visible, "the whole-map view is the political map")
 	check(canvasOnFills(), "the canvas of borders and labels sits on the fills")
+	-- The colours are drawn by 3D cameras, which Roblox redraws late. A camera that moved with the
+	-- view would leave them trailing behind the borders, so no camera may ever move.
+	local cameras = {}
+	for _, layer in { fills, atlasFills } do
+		for _, node in reals[layer]:GetDescendants() do
+			if node.ClassName == "Camera" then
+				table.insert(cameras, { node, node.CFrame })
+			end
+		end
+	end
+	local function camerasUnmoved(): boolean
+		for _, entry in cameras do
+			if entry[1].CFrame ~= entry[2] then
+				return false
+			end
+		end
+		return #cameras > 0
+	end
+	-- Each tile's camera frames exactly its own rectangle of the map.
+	local framed, covered = true, 0
+	for _, layer in { fills, atlasFills } do
+		for _, tile in tiles(layer) do
+			local camera = tile:FindFirstChild("Camera") -- (Lune cannot read CurrentCamera back)
+			local x, y = tile.Position.X.Scale * MapData.width, tile.Position.Y.Scale * MapData.height
+			local w, h = tile.Size.X.Scale * MapData.width, tile.Size.Y.Scale * MapData.height
+			local at = camera.CFrame.Position
+			local half = at.Y * math.tan(math.rad(camera.FieldOfView) / 2)
+			framed = framed and near(at.X, x + w / 2, 0.01) and near(at.Z, y + h / 2, 0.01) and near(half, h / 2, 0.01)
+			if layer == fills then
+				covered += w * h
+			end
+		end
+	end
+	local grid = MapConfig.Tiles
+	check(#tiles(fills) == grid.columns * grid.rows and framed and covered >= MapData.width * MapData.height,
+		`the land is drawn in {#tiles(fills)} tiles, each framed by its own fixed camera`)
 	local fitPosition, fitSize = canvasNode.Position, canvasNode.Size
 	wheel(400, 300, -1)
 	settle()
@@ -1162,7 +1208,7 @@ local function mapCameraChecks()
 	click(findByText("[ ]", "TextButton"))
 	settle()
 	left, top, right = frameEdges()
-	check(near((left + right) / 2, AREA.X / 2, 1) and near(canvasZoom(), fitZoom, 1e-6), "[ ] centres the whole map again")
+	check(near((left + right) / 2, AREA.X / 2, 1) and near(canvasZoom(), fitZoom, ZOOM_EPS), "[ ] centres the whole map again")
 
 	-- Zoomed in, the view stops at the frame's edges.
 	check(flyToProvince("harrenhal", 2), "a flight to Harrenhal at zoom 2 ends there")
@@ -1179,7 +1225,7 @@ local function mapCameraChecks()
 	wheel(520, 300, 1)
 	check(renderStepped:connectedCount() == 1 and canvasZoom() < 1.5 * MapConfig.Camera.WheelStep, "a wheel notch starts a glide on RenderStepped")
 	check(settle(), "the glide ends and lets go of RenderStepped")
-	check(near(canvasZoom(), 1.5 * MapConfig.Camera.WheelStep, 1e-6) and stillUnder(pointBefore, 520, 300),
+	check(near(canvasZoom(), 1.5 * MapConfig.Camera.WheelStep, ZOOM_EPS) and stillUnder(pointBefore, 520, 300),
 		"it zoomed by one WheelStep, keeping the map point under the pointer")
 	local beforeButtons = canvasZoom()
 	local buttonStep = MapConfig.Camera.ButtonStep
@@ -1187,12 +1233,12 @@ local function mapCameraChecks()
 	renderStepped:Fire(1 / 60)
 	local stepped = canvasZoom()
 	check(renderStepped:connectedCount() == 1 and stepped > beforeButtons + 1e-4 and stepped < beforeButtons * buttonStep - 1e-4, "+ glides")
-	check(settle() and near(canvasZoom(), beforeButtons * buttonStep, 1e-6), "+ zooms in by ButtonStep")
+	check(settle() and near(canvasZoom(), beforeButtons * buttonStep, ZOOM_EPS), "+ zooms in by ButtonStep")
 	click(findByText("-", "TextButton"))
-	check(settle() and near(canvasZoom(), beforeButtons, 1e-6), "- zooms back out")
+	check(settle() and near(canvasZoom(), beforeButtons, ZOOM_EPS), "- zooms back out")
 	click(findByText("+", "TextButton"))
 	click(findByText("+", "TextButton"))
-	check(settle() and near(canvasZoom(), beforeButtons * buttonStep ^ 2, 1e-6), "two quick clicks on + add up")
+	check(settle() and near(canvasZoom(), beforeButtons * buttonStep ^ 2, ZOOM_EPS), "two quick clicks on + add up")
 	local Pinch = roblox.Enum.UserInputState
 	local fingerA, fingerB = roblox.Vector2.new(500, 300), roblox.Vector2.new(700, 300)
 
@@ -1217,7 +1263,7 @@ local function mapCameraChecks()
 	UserInputService.TouchPinch:Fire({ fingerA, fingerB }, 1, 0, Pinch.Begin)
 	UserInputService.TouchPinch:Fire({ roblox.Vector2.new(510, 330), roblox.Vector2.new(750, 330) }, 1.2, 0, Pinch.Change)
 	UserInputService.TouchPinch:Fire({ roblox.Vector2.new(510, 330), roblox.Vector2.new(750, 330) }, 1.2, 0, Pinch.End)
-	check(near(canvasZoom(), 1.8, 1e-6) and stillUnder(pinchPoint, 630, 330), "a pinch zooms about the fingers' midpoint and the map follows the midpoint")
+	check(near(canvasZoom(), 1.8, ZOOM_EPS) and stillUnder(pinchPoint, 630, 330), "a pinch zooms about the fingers' midpoint and the map follows the midpoint")
 
 	-- Dragging during a wheel glide carries the glide along with the pointer.
 	check(flyToProvince("harrenhal", 2), "zoom 2")
@@ -1227,7 +1273,7 @@ local function mapCameraChecks()
 	renderStepped:Fire(1 / 60)
 	UserInputService.InputChanged:Fire({ UserInputType = MouseMovement, Position = roblox.Vector3.new(740, 360, 0) })
 	settle()
-	check(near(canvasZoom(), 2 * MapConfig.Camera.WheelStep, 1e-6) and stillUnder(grabbed, 740, 360), "a wheel notch while dragging zooms and keeps the grabbed point under the pointer")
+	check(near(canvasZoom(), 2 * MapConfig.Camera.WheelStep, ZOOM_EPS) and stillUnder(grabbed, 740, 360), "a wheel notch while dragging zooms and keeps the grabbed point under the pointer")
 	UserInputService.InputEnded:Fire(hold)
 	pump()
 
@@ -1237,7 +1283,7 @@ local function mapCameraChecks()
 	renderStepped:Fire(1 / 60)
 	sizeOverrides[mapRoot] = roblox.Vector2.new(1280, 900)
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
-	check(settle() and near(canvasZoom(), 900 / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, 1e-6), "a wheel glide still ends when the map area grows taller under it")
+	check(settle() and near(canvasZoom(), 900 / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_EPS), "a wheel glide still ends when the map area grows taller under it")
 	sizeOverrides[mapRoot] = nil
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 
@@ -1326,12 +1372,12 @@ local function mapCameraChecks()
 	local middle = mapPointUnder(640, 360)
 	sizeOverrides[mapRoot] = roblox.Vector2.new(1000, 720)
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
-	check(near(canvasZoom(), 2, 1e-6) and stillUnder(middle, 500, 360), "when the map area narrows, the map point in the middle stays there at the same zoom")
+	check(near(canvasZoom(), 2, ZOOM_EPS) and stillUnder(middle, 500, 360), "when the map area narrows, the map point in the middle stays there at the same zoom")
 	click(findByText("[ ]", "TextButton"))
 	settle()
 	sizeOverrides[mapRoot] = roblox.Vector2.new(1000, 900)
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
-	check(near(canvasZoom(), 900 / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, 1e-6), "when it grows taller than the whole-map view, the view refits")
+	check(near(canvasZoom(), 900 / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_EPS), "when it grows taller than the whole-map view, the view refits")
 
 	-- On the real layout (a map area of 816 x 662) the wheel and a pinch zoom towards the pointer
 	-- from the whole-map view on, in the political look; at Westeros's edges the view shifts just
@@ -1351,14 +1397,14 @@ local function mapCameraChecks()
 		wheel(pointer.X, pointer.Y, 1)
 	end
 	settle()
-	check(near(canvasZoom(), realFit * MapConfig.Camera.WheelStep ^ 4, 1e-6) and MapController.zoomLevel() == "political" and stillUnder(kingsLanding, pointer.X, pointer.Y),
+	check(near(canvasZoom(), realFit * MapConfig.Camera.WheelStep ^ 4, ZOOM_EPS) and MapController.zoomLevel() == "political" and stillUnder(kingsLanding, pointer.X, pointer.Y),
 		"on the real layout, four wheel notches from the whole map zoom in on King's Landing, kept under the pointer")
 	kingsLanding, pointer = fromWholeMap("kings_landing")
 	local around = { roblox.Vector2.new(pointer.X - 60, pointer.Y), roblox.Vector2.new(pointer.X + 60, pointer.Y) }
 	UserInputService.TouchPinch:Fire(around, 1, 0, Pinch.Begin)
 	UserInputService.TouchPinch:Fire(around, 1.8, 0, Pinch.Change)
 	UserInputService.TouchPinch:Fire(around, 1.8, 0, Pinch.End)
-	check(near(canvasZoom(), realFit * 1.8, 1e-6) and stillUnder(kingsLanding, pointer.X, pointer.Y), "and a pinch from the whole map keeps King's Landing between the fingers")
+	check(near(canvasZoom(), realFit * 1.8, ZOOM_EPS) and stillUnder(kingsLanding, pointer.X, pointer.Y), "and a pinch from the whole map keeps King's Landing between the fingers")
 	local pyke, pykePointer = fromWholeMap("pyke")
 	for _ = 1, 5 do
 		wheel(pykePointer.X, pykePointer.Y, 1)
@@ -1377,7 +1423,7 @@ local function mapCameraChecks()
 	click(findByText("[ ]", "TextButton"))
 	settle()
 	left, top, right, bottom = frameEdges()
-	check(near(canvasZoom(), 1188 / (bounds.maxX - bounds.minX) * MapConfig.View.FitMargin, 1e-6) and near(left, 0, 1) and near(right, 1188, 1) and top < 0 and bottom > 662
+	check(near(canvasZoom(), 1188 / (bounds.maxX - bounds.minX) * MapConfig.View.FitMargin, ZOOM_EPS) and near(left, 0, 1) and near(right, 1188, 1) and top < 0 and bottom > 662
 		and MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not atlasFills.Visible,
 		"with FitMode \"fill\" the whole-map view covers the map area and is still the political map")
 	MapController.focusProvince("harrenhal", 1000)
@@ -1388,11 +1434,24 @@ local function mapCameraChecks()
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 
 	-- The blend zone: the political map fades out over the atlas.
-	check(countWedges(atlasFills:FindFirstChild("Land")) == wedgeCount, "the atlas look is drawn with the same triangles")
+	check(countWedges(atlasFills) == wedgeCount, "the atlas look is drawn with the same triangles")
 	check(flyToProvince("harrenhal", blendZoom), `a flight to zoom {string.format("%.2f", blendZoom)} (the blend zone) ends there`)
 	local blend = MapController.blend()
 	check(MapController.zoomLevel() == "blend" and blend > 0.05 and blend < MapConfig.Zoom.BorderSwitch, `that zoom is in the blend zone (blend {string.format("%.2f", blend)})`)
-	check(atlasFills.Visible and fills.Visible and near(fills.ImageTransparency, blend, 1e-3) and near(fills.BackgroundTransparency, blend, 1e-3), "the atlas shows through the fading political map")
+	local function politicalFade(): number?
+		local fade = nil
+		for _, tile in tiles(fills) do
+			if fade ~= nil and tile.ImageTransparency ~= fade then
+				return nil
+			end
+			fade = tile.ImageTransparency
+		end
+		return fade
+	end
+	local sea = mapRoot.BackgroundColor3
+	local expectedSea = roblox.Color3.fromHex(MapData.oceanColor):Lerp(MapConfig.Atlas.Sea, blend)
+	check(atlasFills.Visible and fills.Visible and near(politicalFade() or -1, blend, 1e-3) and near(sea.R, expectedSea.R, 1e-3) and near(sea.G, expectedSea.G, 1e-3),
+		"the atlas shows through the fading political map, on a sea fading to its own colour")
 	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not mapRoot:FindFirstChild("KingdomBorders", true).Visible, "before the border switch the black borders stay")
 	local starkCrest = mapRoot:FindFirstChild("Crest_stark", true)
 	local starkLabel = mapRoot:FindFirstChild("HouseLabel_stark", true)
@@ -1403,7 +1462,7 @@ local function mapCameraChecks()
 	-- The atlas: kingdom borders in the house colours, a faint fill on hover.
 	check(flyToProvince("harrenhal", atlasZoom), `a flight to zoom {string.format("%.2f", atlasZoom)} ends there`)
 	check(MapController.zoomLevel() == "atlas" and MapController.blend() == 1, "that zoom is the atlas level")
-	check(atlasFills.Visible and (not fills.Visible or fills.ImageTransparency >= 0.999), "the political colours are gone")
+	check(atlasFills.Visible and not fills.Visible, "the political colours are gone")
 	check(not starkCrest.Visible and not starkLabel.Visible and not mapRoot:FindFirstChild("Crest_crownlands", true).Visible, "crests and house names are hidden")
 	local kingdomBorders = mapRoot:FindFirstChild("KingdomBorders", true)
 	local borderColours = {}
@@ -1416,7 +1475,7 @@ local function mapCameraChecks()
 	end
 	check(kingdomBorders.Visible and colourCount >= 8, `kingdom borders are shown in the house colours ({colourCount} colours)`)
 	check(not mapRoot:FindFirstChild("RegionBorders", true).Visible and not subBorders.Visible, "the black region and sub-territory borders are hidden")
-	local atlasLand = atlasFills:FindFirstChild("Land")
+	local atlasLand = atlasFills
 	local function atlasColours()
 		local colours = {}
 		for index, part in reals[atlasLand]:GetDescendants() do
@@ -1478,17 +1537,38 @@ local function mapCameraChecks()
 	end
 	check(table.concat(placed, ", ") == "political ok, blend ok, atlas ok, close ok", `army tokens stand on their army's point at every zoom level ({table.concat(placed, ", ")})`)
 	check(canvasOnFills(), "the canvas still sits on the fills, close in")
+	check(camerasUnmoved(), "no camera has moved through all that zooming and flying")
+	dragMap(-90, 40)
+	check(canvasOnFills() and camerasUnmoved(), "nor when the map is dragged, and the colours move with the borders")
+	local hidden, wrong, sharp = 0, 0, true
+	local view = mapRoot.AbsoluteSize
+	for _, layer in { fills, atlasFills } do
+		for _, tile in tiles(layer) do
+			local x = canvasNode.Position.X.Offset + tile.Position.X.Scale * canvasNode.Size.X.Offset
+			local y = canvasNode.Position.Y.Offset + tile.Position.Y.Scale * canvasNode.Size.Y.Offset
+			local w, h = tile.Size.X.Scale * canvasNode.Size.X.Offset, tile.Size.Y.Scale * canvasNode.Size.Y.Offset
+			local onScreen = x < view.X and x + w > 0 and y < view.Y and y + h > 0
+			sharp = sharp and w <= 1024 and h <= 1024
+			if not tile.Visible then
+				hidden += 1
+				wrong += if onScreen then 1 else 0
+			end
+		end
+	end
+	check(hidden > 0 and wrong == 0, `close in, tiles off the screen are not drawn ({hidden} hidden, none of them in view)`)
+	check(sharp, "and every tile is at most 1024 pixels, Roblox's limit for a sharp 3D view")
 	tap(mapRoot:FindFirstChild("Army_army_3", true))
 	check(armyPanel.Visible and edge(mapRoot:FindFirstChild("Army_army_3", true)) > 2, "and a click on a token selects its army in the atlas too")
 	MapController.focusArmy("army_3")
 	local armyPoint = ArmyLayer.pointOf("army_3")
+	local arrived = settle()
 	local armyScreen = screenAt(armyPoint.X, armyPoint.Y)
-	check(settle() and near(armyScreen.X, 640, 1) and near(armyScreen.Y, 360, 1), "focusArmy flies to the army")
+	check(arrived and near(armyScreen.X, 640, 1) and near(armyScreen.Y, 360, 1), "focusArmy flies to the army")
 
 	-- The data modes stay political when zoomed in; the terrain mode shares the atlas palette.
 	check(flyToProvince("harrenhal", atlasZoom), "the atlas zoom again")
 	click(guiRoot():FindFirstChild("Mode_realm", true))
-	check(MapController.blend() == 0 and fills.Visible and fills.ImageTransparency == 0 and not atlasFills.Visible, "the Realm mode keeps its data colours when zoomed in (no atlas)")
+	check(MapController.blend() == 0 and fills.Visible and politicalFade() == 0 and not atlasFills.Visible, "the Realm mode keeps its data colours when zoomed in (no atlas)")
 	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and starkCrest.Visible, "with its black borders and crests")
 	click(guiRoot():FindFirstChild("Mode_terrain", true))
 	check(MapController.blend() == 1 and atlasFills.Visible, "the Terrain mode turns into the atlas when zoomed in")
@@ -1497,10 +1577,11 @@ local function mapCameraChecks()
 	local function isSandy(c): boolean
 		return c.R > c.G and c.G > c.B and c.R - c.B > 0.15 and c.R > 0.6
 	end
-	local function partColours(model, id: string)
+	-- A sub-territory's or feature's triangles, across every tile they reach.
+	local function partColours(layer, id: string)
 		local colours = {}
-		for _, part in reals[model:FindFirstChild(id)]:GetDescendants() do
-			if part.ClassName == "WedgePart" then
+		for _, part in reals[layer]:GetDescendants() do
+			if part.ClassName == "WedgePart" and part.Parent.Name == id then
 				table.insert(colours, part.Color)
 			end
 		end
@@ -1525,12 +1606,12 @@ local function mapCameraChecks()
 		end
 		return #colours > 0
 	end
-	check(all(provinceColours(land, "sunspear"), isSandy) and all(provinceColours(land, "the_greenblood"), isSandy), "the Terrain mode paints Dorne's desert sandy")
+	check(all(provinceColours(fills, "sunspear"), isSandy) and all(provinceColours(fills, "the_greenblood"), isSandy), "the Terrain mode paints Dorne's desert sandy")
 	check(all(provinceColours(atlasLand, "sunspear"), isSandy) and all(provinceColours(atlasLand, "the_greenblood"), isSandy), "and so does the atlas")
-	check(all(provinceColours(land, "kingsgrave"), function(c)
+	check(all(provinceColours(fills, "kingsgrave"), function(c)
 		return c.R > c.G + 0.08 and c.R > c.B + 0.1
 	end), "Dorne's mountains lean reddish brown (the Red Mountains)")
-	check(all(partColours(land, "beyond_the_wall"), function(c)
+	check(all(partColours(fills, "beyond_the_wall"), function(c)
 		return c.R > 0.85 and c.G > 0.85 and c.B > 0.85
 	end), "Beyond the Wall is near-white")
 	check(findByText("The Red Mountains", "TextLabel") ~= nil and findByText("Desert", "TextLabel") ~= nil, "the Terrain legend shows the terrain types and the regional looks")
@@ -1541,7 +1622,7 @@ local function mapCameraChecks()
 			ownColour = roblox.Color3.fromHex(feature.color)
 		end
 	end
-	check(all(partColours(land, "beyond_the_wall"), function(c)
+	check(all(partColours(fills, "beyond_the_wall"), function(c)
 		return c == ownColour
 	end), "back in the Houses mode the features have their own colours again")
 

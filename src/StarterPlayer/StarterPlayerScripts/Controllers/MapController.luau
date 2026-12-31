@@ -6,14 +6,19 @@
 	camera, colours) is in UI/MapConfig.
 
 	Layers inside the map container (bottom to top):
-	  AtlasFills   ViewportFrame with the same flat triangles in the atlas look: each sub-territory
-	               and special feature in the land's lore colour (MapConfig.terrainColor and
-	               featureColor; sub-territories slightly lighter or darker by shade) on the pale
-	               atlas sea. Shown only while the atlas look is in view
-	  Fills        ViewportFrame looking straight down at flat triangles (FlatTriangles): one
-	               flat colour per sub-territory and special feature (a model of triangles each,
-	               named by its id), on the ocean colour. In the blend zone the whole picture fades
-	               out (ImageTransparency), uncovering the atlas
+	  AtlasFills   map-sized frame holding the land in the atlas look: each sub-territory and
+	               special feature in the land's lore colour (MapConfig.terrainColor and
+	               featureColor; sub-territories slightly lighter or darker by shade). Shown only
+	               while the atlas look is in view
+	  Fills        map-sized frame holding the political land: one flat colour per sub-territory
+	               and special feature. In the blend zone it fades out (ImageTransparency),
+	               uncovering the atlas
+	               Both are cut into tiles (MapConfig.Tiles). Each tile is a ViewportFrame looking
+	               straight down at flat triangles (FlatTriangles; a model per sub-territory or
+	               feature, named by its id) with a camera that never moves: panning and zooming
+	               move the frames exactly like the Canvas, because Roblox redraws a ViewportFrame
+	               late when its camera moves and the colours would trail behind the borders.
+	               Tiles off the screen are hidden. The container behind them is the sea
 	  DragCatcher  transparent button that receives pan, click and hover input
 	  Canvas       map-sized frame moved and resized with the view; its children are placed in
 	               scale units, so panning and zooming need no per-element work:
@@ -131,12 +136,14 @@ local FIELD_OF_VIEW = 40
 -- Before the map area has a size its whole-map zoom would be zero; the zoom never goes below this.
 local ZOOM_FLOOR = 0.01
 
+-- One tile of the land: its rectangle in map units (overlap included) and the two looks' views.
+type Tile = { minX: number, minY: number, maxX: number, maxY: number, political: ViewportFrame, atlas: ViewportFrame }
+
 local options: Options
 local container: Frame
-local viewport: ViewportFrame
-local camera: Camera
-local atlasViewport: ViewportFrame
-local atlasCamera: Camera
+local fillsLayer: Frame
+local atlasLayer: Frame
+local tiles: { Tile } = {}
 local canvas: Frame
 local subBorderLayer: Frame
 local regionBorderLayer: Frame
@@ -568,10 +575,12 @@ end
 	hovered region is re-highlighted in the new look.
 ]]
 local function applyBlend(t: number)
-	viewport.ImageTransparency = t
-	viewport.BackgroundTransparency = t
-	viewport.Visible = t < 1
-	atlasViewport.Visible = t > 0
+	for _, tile in tiles do
+		tile.political.ImageTransparency = t
+	end
+	fillsLayer.Visible = t < 1
+	atlasLayer.Visible = t > 0
+	container.BackgroundColor3 = fromHex(MapData.oceanColor):Lerp(MapConfig.Atlas.Sea, t)
 	local atlas = t > 0 and t >= MapConfig.Zoom.BorderSwitch
 	if atlas ~= atlasLook then
 		local sub = hoveredSub
@@ -682,18 +691,32 @@ local function clampView()
 	offset = clampOffset(offset, zoom)
 end
 
+-- Draws only the tiles on or near the screen (within half a tile, so none pops in while panning).
+local function cullTiles(origin: Vector2)
+	local size = viewSize()
+	for _, tile in tiles do
+		local marginX, marginY = (tile.maxX - tile.minX) / 2, (tile.maxY - tile.minY) / 2
+		local visible = origin.X + (tile.minX - marginX) * zoom < size.X
+			and origin.X + (tile.maxX + marginX) * zoom > 0
+			and origin.Y + (tile.minY - marginY) * zoom < size.Y
+			and origin.Y + (tile.maxY + marginY) * zoom > 0
+		tile.political.Visible = visible
+		tile.atlas.Visible = visible
+	end
+end
+
 local function applyView()
 	clampView()
-	-- GUI offsets are whole pixels: the canvas is placed on the nearest pixel and the cameras
-	-- follow the canvas as placed, so the fills sit exactly under the borders and labels.
+	-- The land and the canvas of borders and labels are placed alike (GUI offsets are whole
+	-- pixels), so the colours move as one with everything drawn over them.
 	local origin = Vector2.new(math.round(offset.X), math.round(offset.Y))
-	canvas.Position = UDim2.fromOffset(origin.X, origin.Y)
-	canvas.Size = UDim2.fromOffset(math.round(MAP_WIDTH * zoom), math.round(MAP_HEIGHT * zoom))
-	local size = viewSize()
-	local centre = (size / 2 - origin) / zoom
-	local cframe = FlatTriangles.topDownCFrame(centre.X, centre.Y, zoom, size.Y, FIELD_OF_VIEW)
-	camera.CFrame = cframe
-	atlasCamera.CFrame = cframe
+	local position = UDim2.fromOffset(origin.X, origin.Y)
+	local size = UDim2.fromOffset(math.round(MAP_WIDTH * zoom), math.round(MAP_HEIGHT * zoom))
+	for _, frame in { atlasLayer, fillsLayer, canvas } do
+		frame.Position = position
+		frame.Size = size
+	end
+	cullTiles(origin)
 	styleForZoom()
 end
 
@@ -1072,54 +1095,92 @@ end
 
 -- Construction -----------------------------------------------------------------------------------
 
--- Parents the triangles of one sub-territory or feature under a model named after it.
-local function group(wedges: { WedgePart }, name: string, parent: Instance)
-	local model = Instance.new("Model")
-	model.Name = name
-	FlatTriangles.parentAll(wedges, model)
-	model.Parent = parent
+-- A view of one tile: its camera looks straight down on exactly the tile's rectangle, for good.
+local function tileView(name: string, minX: number, minY: number, maxX: number, maxY: number, parent: Instance): ViewportFrame
+	local view = UI.create("ViewportFrame", {
+		Name = name,
+		Position = scalePosition(minX, minY),
+		Size = UDim2.fromScale((maxX - minX) / MAP_WIDTH, (maxY - minY) / MAP_HEIGHT),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Parent = parent,
+	})
+	FlatTriangles.setupViewport(view)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = FIELD_OF_VIEW
+	camera.CFrame = FlatTriangles.topDownCFrame((minX + maxX) / 2, (minY + maxY) / 2, 1, maxY - minY, FIELD_OF_VIEW)
+	camera.Parent = view
+	view.CurrentCamera = camera
+	return view
 end
 
--- The political and atlas pictures: the same triangles (each outline triangulated once), in each
--- look's colours, grouped by sub-territory and feature id.
-local function buildFills()
-	camera = Instance.new("Camera")
-	camera.FieldOfView = FIELD_OF_VIEW
-	camera.Parent = viewport
-	viewport.CurrentCamera = camera
-	atlasCamera = Instance.new("Camera")
-	atlasCamera.FieldOfView = FIELD_OF_VIEW
-	atlasCamera.Parent = atlasViewport
-	atlasViewport.CurrentCamera = atlasCamera
-
-	local land = Instance.new("Model")
-	land.Name = "Land"
-	local atlasLand = Instance.new("Model")
-	atlasLand.Name = "Land"
-	for _, sub in subs do
-		for _, path in sub.data.paths do
-			local triangles = Polygon.triangulate(path)
-			FlatTriangles.addList(sub.wedges, triangles, 0, sub.color)
-			FlatTriangles.addList(sub.atlasWedges, triangles, 0, sub.atlasColor)
+local function buildTiles()
+	local grid = MapConfig.Tiles
+	local width, height = MAP_WIDTH / grid.columns, MAP_HEIGHT / grid.rows
+	for row = 0, grid.rows - 1 do
+		for column = 0, grid.columns - 1 do
+			local minX, minY = column * width - grid.overlap, row * height - grid.overlap
+			local maxX, maxY = (column + 1) * width + grid.overlap, (row + 1) * height + grid.overlap
+			local name = `Tile_{column}_{row}`
+			table.insert(tiles, {
+				minX = minX,
+				minY = minY,
+				maxX = maxX,
+				maxY = maxY,
+				political = tileView(name, minX, minY, maxX, maxY, fillsLayer),
+				atlas = tileView(name, minX, minY, maxX, maxY, atlasLayer),
+			})
 		end
-		group(sub.wedges, sub.data.id, land)
-		group(sub.atlasWedges, sub.data.id, atlasLand)
+	end
+end
+
+-- Draws one sub-territory or feature (its outlines triangulated once) into every tile it reaches,
+-- in both looks, and collects its wedges for repainting.
+local function addLand(id: string, paths: { Polygon.Path }, color: Color3, atlasColor: Color3, wedges: { WedgePart }, atlasWedges: { WedgePart })
+	local triangles: { number } = {}
+	for _, path in paths do
+		for _, value in Polygon.triangulate(path) do
+			table.insert(triangles, value)
+		end
+	end
+	for _, tile in tiles do
+		local reached: { number } = {}
+		for i = 1, #triangles - 5, 6 do
+			local ax, ay, bx, by, cx, cy = triangles[i], triangles[i + 1], triangles[i + 2], triangles[i + 3], triangles[i + 4], triangles[i + 5]
+			if math.max(ax, bx, cx) >= tile.minX and math.min(ax, bx, cx) <= tile.maxX and math.max(ay, by, cy) >= tile.minY and math.min(ay, by, cy) <= tile.maxY then
+				for _, value in { ax, ay, bx, by, cx, cy } do
+					table.insert(reached, value)
+				end
+			end
+		end
+		if #reached > 0 then
+			for _, look in { { view = tile.political, color = color, into = wedges }, { view = tile.atlas, color = atlasColor, into = atlasWedges } } do
+				local parts: { WedgePart } = {}
+				FlatTriangles.addList(parts, reached, 0, look.color)
+				local model = Instance.new("Model")
+				model.Name = id
+				FlatTriangles.parentAll(parts, model)
+				model.Parent = look.view
+				for _, part in parts do
+					table.insert(look.into, part)
+				end
+			end
+		end
+	end
+end
+
+-- The political and atlas pictures: the same triangles, in each look's colours.
+local function buildFills()
+	buildTiles()
+	for _, sub in subs do
+		addLand(sub.data.id, sub.data.paths, sub.color, sub.atlasColor, sub.wedges, sub.atlasWedges)
 	end
 	for _, feature in MapData.specialFeatures do
 		local color = fromHex(feature.color)
 		local fill: FeatureFill = { color = color, terrainColor = MapConfig.featureColor(feature.id), shown = color, wedges = {} }
-		local atlasWedges: { WedgePart } = {}
-		for _, path in feature.paths do
-			local triangles = Polygon.triangulate(path)
-			FlatTriangles.addList(fill.wedges, triangles, 0, color)
-			FlatTriangles.addList(atlasWedges, triangles, 0, fill.terrainColor)
-		end
-		group(fill.wedges, feature.id, land)
-		group(atlasWedges, feature.id, atlasLand)
+		addLand(feature.id, feature.paths, color, fill.terrainColor, fill.wedges, {})
 		table.insert(featureFills, fill)
 	end
-	land.Parent = viewport
-	atlasLand.Parent = atlasViewport
 end
 
 local function buildBorders()
@@ -1627,27 +1688,9 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 		ClipsDescendants = true,
 		Parent = parent,
 	})
-	atlasViewport = UI.create("ViewportFrame", {
-		Name = "AtlasFills",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = MapConfig.Atlas.Sea,
-		BackgroundTransparency = 0,
-		BorderSizePixel = 0,
-		Visible = false,
-		ZIndex = 1,
-		Parent = container,
-	})
-	FlatTriangles.setupViewport(atlasViewport)
-	viewport = UI.create("ViewportFrame", {
-		Name = "Fills",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = ocean,
-		BackgroundTransparency = 0,
-		BorderSizePixel = 0,
-		ZIndex = 2,
-		Parent = container,
-	})
-	FlatTriangles.setupViewport(viewport)
+	-- The two looks of the land, each a map-sized frame moved with the canvas (see the header).
+	atlasLayer = UI.create("Frame", { Name = "AtlasFills", BackgroundTransparency = 1, Visible = false, ZIndex = 1, Parent = container })
+	fillsLayer = UI.create("Frame", { Name = "Fills", BackgroundTransparency = 1, ZIndex = 2, Parent = container })
 
 	local dragCatcher = UI.create("TextButton", {
 		Name = "DragCatcher",

@@ -75,6 +75,17 @@ MapConfig.View = {
 	MaxZoom = 4.0,
 }
 
+-- Land tiles ---------------------------------------------------------------------------------------
+
+--[[
+	The land's colours are drawn in tiles. Each tile is a small 3D view whose camera never moves: it
+	slides and stretches with the borders, so the colours can never trail behind them (Roblox
+	redraws a 3D view late when its camera moves). More tiles stay sharp when zoomed further in,
+	because Roblox draws one 3D view at most 1024 pixels wide, but cost more to draw.
+	overlap: map units by which neighbouring tiles overlap, so no seam shows between them.
+]]
+MapConfig.Tiles = { columns = 4, rows = 7, overlap = 3 }
+
 -- Zoom levels --------------------------------------------------------------------------------------
 
 MapConfig.Zoom = {
