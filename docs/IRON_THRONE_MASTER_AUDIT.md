@@ -30,7 +30,7 @@ defects would hurt real players.
 
 ## Critical problems
 
-Confirmed by rerunning the probes during this audit unless marked.
+Each was confirmed a second time, by rerunning its probe or reading the code.
 
 1. **Saves can be destroyed or lost.** Starting a new campaign without loading lets the first
    autosave replace the previous one. A change of host can write one player's campaign over
@@ -43,12 +43,12 @@ Confirmed by rerunning the probes during this audit unless marked.
 4. **The map contradicts the game.** 18 province pairs share a drawn border that armies cannot
    cross, 7 march links join provinces that do not touch, and most of Dragonstone is drawn on the
    mainland. The default "Houses" view never changes when ownership changes.
-5. **Diplomacy does nothing** (your report is correct). Setting every relation to +100 or to -100
-   gave an identical world after 20 years.
+5. **Diplomacy does nothing** (your report is correct). No economy, army or movement code reads a
+   relation score; it only steers whom the AI sends envoys to.
 6. **Live-server code is untested.** A bug that made Studio write to the production save store
    would pass every check.
 7. **A character's death would make the save unloadable** (ruler or army commander). Nothing kills
-   anyone yet, so this blocks battles and succession. (Probed by two auditors, not rerun.)
+   anyone yet, so this blocks battles and succession.
 
 ## Where the project conflicts with the vision
 

@@ -36,7 +36,7 @@ Harbor; a disband and re-raise turns morale 3 into 65 and supply into 100.
 
 | ID | Problem | Evidence | Milestone |
 |---|---|---|---|
-| TD-4 | Relations have no consequence; envoys are pure spending (45% of AI gold) | All +100 and all -100 worlds are identical after 20 years | M4 |
+| TD-4 | Relations have no consequence; envoys are pure spending (45% of AI gold) | No economy, army or movement code reads a relation score | M4 |
 | TD-5 | Map geometry disagrees with adjacency: 18 pairs touch but cannot march, 7 links do not touch, about 79% of Dragonstone lies on the mainland, 5 sea lanes cross land | Geometry probe over `MapData` and `ProvinceDefinitions` | M3 |
 | TD-6 | The main map ignores ownership: region owner is hard-coded in `MapData`, `generate_map.py` and the map test; house colours exist twice and differ | Riverlands handed to Lannister: Houses view unchanged | M3 |
 | TD-7 | A dead ruler or commander saves but cannot be loaded | Forced-death probe: "ruler 'robert_baratheon' is dead" | M4, before any death exists |
@@ -50,7 +50,7 @@ Harbor; a disband and re-raise turns morale 3 into 65 and supply into 100.
 | ID | Problem | Evidence |
 |---|---|---|
 | TD-12 | Bandwidth per client at top speed: 13 KB/s with no armies, about 104 with 120 busy armies (about 50 is a sensible ceiling, from general knowledge). The 12-month ledger is resent on every house change; views are rebuilt per player | Lune measurement |
-| TD-13 | Day cost 0.5 ms at 120 armies, 15 ms at 500, 90 ms at 1,000: each army waiting for ships re-sorts all armies (`Military.luau:270`) | Lune measurement |
+| TD-13 | Day cost under 1 ms at 120 armies (today's cap), about 12-15 ms at 500, 80-90 ms at 1,000: each army waiting for ships re-sorts all armies (`Military.luau:270`) | Lune measurement |
 | TD-14 | With more houses than the AI monthly budget, evaluation bunches (16 months on, 84 off at 100 houses) | Probe |
 | TD-15 | No fog of war; every client receives all treasuries and troops | `Snapshot.luau` |
 | TD-16 | All economy, levy, AI and interface code treats a province's owner as sovereign; the cost of adding lieges rises with each feature | Code reading |
