@@ -64,7 +64,7 @@ local function militaryView(sim: SimContext, houseId: string): { [string]: any }
 	end
 	local levies, leviesMax, garrisons, garrisonsMax = 0, 0, 0, 0
 	for _, province in CampaignState.ownedProvinces(sim.state, houseId) do
-		if Military.holdsProvince(province, houseId) then
+		if MilitaryRules.holds(province, houseId) then
 			levies += province.levies
 			leviesMax += MilitaryRules.provinceLevyMax(province, config)
 			garrisons += province.garrisonTroops

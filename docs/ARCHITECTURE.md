@@ -101,8 +101,8 @@ content and only mutable fields in state.
 | `provinces[id].ownerHouseId` | bookmark (Phase 2 adds conquest) |
 | `provinces[id].occupierHouseId` | reserved for Phase 2 (occupied provinces yield nothing to the owner) |
 | `provinces[id].development` | `Economy.develop` |
-| `provinces[id].levies`, `provinces[id].garrisonTroops` | `Military`: raising empties a levy pool, disbanding refills it, `Military.processMonth` replenishes both |
-| `armies[id]`, `nextArmySerial` | `Military` commands and `Military.processDay` (movement, merging on arrival, supply, attrition, desertion) |
+| `provinces[id].levies`, `provinces[id].garrisonTroops` | `Military`: raising empties a levy pool, disbanding refills it, `Military.processMonth` replenishes both, up to what the realm can muster |
+| `armies[id]`, `nextArmySerial` | `Military` commands, `Military.processDay` (movement, merging on arrival, supply, attrition, desertion) and `Military.processMonth` (unpaid desertion, which can break an army up, and commanders for leaderless armies) |
 | `relations[key].score` | `Diplomacy.applyImproveRelations`, monthly drift |
 | `rng.state` | every random decision (`DeterministicRng`) |
 
@@ -148,7 +148,7 @@ deliberately not stored here.
   daily systems (`Military.processDay`: arrivals, departures, gathering, a day of army upkeep
   accrued, and every 5 days supply, morale and attrition) and, when the month changes, runs the
   monthly systems for the month that ended: Economy (the accrued army upkeep included), Military
-  (levy and garrison refill), Diplomacy drift, AI. On the first day of a month the daily systems
+  (levy and garrison refill, unpaid desertion, commanders), Diplomacy drift, AI. On the first day of a month the daily systems
   run before the monthly ones, so a settlement covers the days from the 2nd of its month to the
   1st of the next: as many days as the month has.
 * The monthly guard: `lastProcessedMonthIndex` increases exactly once per month. Processing a month
@@ -189,7 +189,7 @@ The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and th
 | `DisbandArmy` | `{ armyId }` | leads the army's house |
 | `GetSaveInfo` | none | connected; 3 s cooldown |
 | `SaveCampaign`, `LoadCampaign` | none | host; 10 s cooldown |
-| `LeaveHouse` | none | host who leads a house; returns them to the lobby and the AI governs the house |
+| `LeaveHouse` | none | leads a house; returns that player to the lobby and the AI governs the house |
 | `OverwriteSave` | none | host; only after a `SaveCampaign` of theirs answered `OverwriteRequired` |
 | `DebugAdvanceMonth` | none | host, development environment only |
 
@@ -299,8 +299,8 @@ Save record (schema version 2, `CampaignSerializer`):
   * `BindToClose`, after any write in progress, for anything unsaved or owed
 
   Nothing writes on UI interaction. A failed autosave, leave or shutdown save raises a
-  `SaveFailed` event, once per kind of failure (again for a newcomer or a new host), and sets
-  `session.saveFailing`, which marks every client's Campaign button until a save or load
+  `SaveFailed` event to the host, once per kind of failure (again for a new host), and sets
+  their `session.saveFailing`, which marks the host's Campaign button until a save or load
   succeeds.
 * **Loading:** a loaded campaign always starts paused. The host is restored to the house they led.
 
@@ -343,14 +343,14 @@ field by field).
   tunable value of the map lives in `UI/MapConfig`, the one tuning file of the 2D map (framing,
   zoom levels, camera, sea, duchy shades, border weights, label sizes, map mode colours, the
   atlas look and the land palette).
-  * Layers inside the map container, bottom to top: `AtlasFills`, `Fills`, `DragCatcher`,
+  * Layers inside the map container, bottom to top: `DetailFills`, `Fills`, `DragCatcher`,
     `Canvas`, then the overlay (map modes, legend, zoom buttons).
   * Fills: Roblox GUI has no polygon fill, so `ViewportFrame`s look straight down at flat
     triangles (`UI/FlatTriangles`: two WedgeParts per triangle, full ambient light, so colours
     are exact), one model per sub-territory and special feature, named by its id. Outlines are
     triangulated by `Shared/Util/Polygon` (ear clipping) once at startup.
   * Two layers: `Fills` (seen zoomed out) holds each province's realm colour, or the data mode's;
-    `AtlasFills` (seen zoomed in) holds its duchy shade, or in the Terrain mode its lore colour
+    `DetailFills` (seen zoomed in) holds its duchy shade, or in the Terrain mode its lore colour
     (`MapConfig.terrainColor`, `featureColor`). A province's realm colour comes from its live
     owner: the owner's `liege` (or itself) against the region's great house.
   * Duchy borders, selection and own-land outlines come from `Polygon.unionOutline`, which joins
@@ -369,9 +369,10 @@ field by field).
   * Zoom levels (`MapConfig.Zoom`): every threshold is a multiple of the whole-map zoom of the
     active `FitMode`, so the whole-map view shows the realms on any screen;
     `MapConfig.blend(relativeZoom)` eases from 0 to 1 across the blend zone (1.25 to 1.6) and
-    `MapConfig.level` names the level. Across the zone the top layer fades through each tile's
-    `ImageTransparency` (no per-triangle work) and the realm names fade; past `BorderSwitch`
-    duchy names and borders replace them and hovering lights one duchy. In the Terrain mode the
+    `MapConfig.level` names the level. Across the zone the realm names fade; past `BorderSwitch`
+    the top layer turns transparent (one property per tile) and duchy colours, names and borders
+    replace the realms' at once, and hovering lights one duchy. The colours never cross-fade:
+    overlapping half-transparent tiles would show as a grid. In the Terrain mode the
     black borders then give way to `KingdomBorders` in the house colours, with a kingdom outline
     and faint fill on hover, and the sea fades to the atlas colour. The data modes keep their
     colours at every zoom. `MapController.zoomLevel()` and `MapController.blend()` report the

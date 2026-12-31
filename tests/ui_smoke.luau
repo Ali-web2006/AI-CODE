@@ -577,7 +577,7 @@ end
 local wedgeCount = countWedges(fills)
 check(wedgeCount > 4000 and fills:FindFirstChild(MapData.subTerritories[1].id, true) ~= nil, `map land is drawn with flat triangles, grouped by sub-territory ({wedgeCount} wedges)`)
 check(mapRoot:FindFirstChild("Crest_stark", true) == nil and mapRoot:FindFirstChild("Crest_crownlands", true) == nil, "the map carries no crests: realms and duchies are named instead")
-check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE WOLFSWOOD", "TextLabel") ~= nil, "zoomed in on the seat, the duchies are named")
+check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE\nWOLFSWOOD", "TextLabel") ~= nil, "zoomed in on the seat, the duchies are named")
 check(findByText("TARGARYEN", "TextLabel") == nil, "no Targaryen label in 297 AC")
 local duchyBorders = mapRoot:FindFirstChild("DuchyBorders", true)
 local paths = 0
@@ -618,6 +618,34 @@ check(startSettled and renderStepped:connectedCount() == 0, "the first view glid
 check(math.abs(canvasZoom() - MapConfig.Camera.StartZoom * 720 / (MapConfig.View.Bounds.maxY - MapConfig.View.Bounds.minY) * MapConfig.View.FitMargin) < ZOOM_EPS
 	and MapController.blend() == 1 and winterfellAt.X > 0 and winterfellAt.X < 1280 and winterfellAt.Y > 0 and winterfellAt.Y < 720,
 	"the first view shows Winterfell at the start zoom, with its duchies")
+-- Rough boxes (duchy capitals draw about 0.8 of their size wide): at the first view's zoom no duchy name lies on another.
+do
+	local canvas = mapRoot:FindFirstChild("Canvas")
+	local boxes, clashes = {}, {}
+	for _, provinceId in Content.provinceIds do
+		local name = mapRoot:FindFirstChild(`DuchyLabel_{provinceId}`, true)
+		local lines = string.split(name.Text, "\n")
+		local longest = 0
+		for _, line in lines do
+			longest = math.max(longest, #line)
+		end
+		local h = #lines * name.TextSize
+		local box = {
+			id = provinceId,
+			x = name.Position.X.Scale * canvas.Size.X.Offset + name.Position.X.Offset,
+			y = name.Position.Y.Scale * canvas.Size.Y.Offset + name.Position.Y.Offset - (name.AnchorPoint.Y - 0.5) * h,
+			w = longest * name.TextSize * 0.8,
+			h = h,
+		}
+		for _, other in boxes do
+			if math.abs(box.x - other.x) * 2 < box.w + other.w and math.abs(box.y - other.y) * 2 < box.h + other.h then
+				table.insert(clashes, `{other.id}/{box.id}`)
+			end
+		end
+		table.insert(boxes, box)
+	end
+	check(#clashes == 0, `no duchy name lies over another (clashing: {table.concat(clashes, ", ")})`)
+end
 local UserInputService = services.UserInputService
 local harrenhal = Content.provinces.harrenhal.position
 local press = { UserInputType = roblox.Enum.UserInputType.MouseButton1, Position = screenAt(harrenhal.x, harrenhal.y) }
@@ -1078,7 +1106,7 @@ local function mapCameraChecks()
 	local bounds = MapConfig.View.Bounds
 	local canvasNode = mapRoot:FindFirstChild("Canvas")
 	local dragCatcher = mapRoot:FindFirstChild("DragCatcher")
-	local atlasFills = mapRoot:FindFirstChild("AtlasFills")
+	local detailFills = mapRoot:FindFirstChild("DetailFills")
 	local MouseButton1 = roblox.Enum.UserInputType.MouseButton1
 	local MouseMovement = roblox.Enum.UserInputType.MouseMovement
 	local function near(a: number, b: number, tolerance: number): boolean
@@ -1100,7 +1128,7 @@ local function mapCameraChecks()
 	end
 	-- The colours' frames are placed exactly like the canvas of borders, labels and tokens.
 	local function canvasOnFills(): boolean
-		for _, layer in { fills, atlasFills } do
+		for _, layer in { fills, detailFills } do
 			if layer.Position ~= canvasNode.Position or layer.Size ~= canvasNode.Size then
 				return false
 			end
@@ -1160,7 +1188,7 @@ local function mapCameraChecks()
 	local left, top, right, bottom = frameEdges()
 	check(near(canvasZoom(), fitZoom, ZOOM_EPS) and near(top, 0, 1) and near(bottom, AREA.Y, 1), `the whole-map view fits the frame to the map area's height (zoom {string.format("%.3f", canvasZoom())})`)
 	check(near((left + right) / 2, AREA.X / 2, 1), "and centres the frame horizontally")
-	check(MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not atlasFills.Visible, "the whole-map view is the political map")
+	check(MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not detailFills.Visible, "the whole-map view is the political map")
 	check(canvasOnFills(), "the canvas of borders and labels sits on the fills")
 
 	-- The colour of each province in a layer (every wedge of its sub-territories), or nil if mixed.
@@ -1205,8 +1233,39 @@ local function mapCameraChecks()
 		check(#mixed == 0 and count == 9, `zoomed all the way out, each of the nine realms is one solid colour ({count} colours; mixed: {table.concat(mixed, ", ")})`)
 		check(colourOf(fills, "the_twins") == colourOf(fills, "riverrun") and colourOf(fills, "dreadfort") == colourOf(fills, "winterfell"),
 			"a vassal's land shows as part of its liege's realm (Frey in the Riverlands, Bolton in the North)")
-		check(findByText("THE NORTH", "TextLabel") ~= nil and findByText("THE VALE", "TextLabel") ~= nil and findByText("WINTERFELL", "TextLabel") == nil,
+		check(findByText("THE\nNORTH", "TextLabel") ~= nil and findByText("THE\nVALE", "TextLabel") ~= nil and findByText("WINTERFELL", "TextLabel") == nil,
 			"the realms are named, the duchies are not")
+		local smallest = math.huge
+		for _, region in MapData.regions do
+			local name = mapRoot:FindFirstChild(`RealmLabel_{region.id}`, true)
+			smallest = math.min(smallest, name and name.TextSize or 0)
+		end
+		check(smallest >= 15, `every realm name is large enough to read from afar (smallest {smallest})`)
+		-- Rough boxes (serif capitals are about 0.65 of their size wide): no name lies on another.
+		local canvas = mapRoot:FindFirstChild("Canvas")
+		local boxes, clashes = {}, {}
+		for _, region in MapData.regions do
+			local name = mapRoot:FindFirstChild(`RealmLabel_{region.id}`, true)
+			local lines = string.split(name.Text, "\n")
+			local longest = 0
+			for _, line in lines do
+				longest = math.max(longest, #line)
+			end
+			local box = {
+				id = region.id,
+				x = name.Position.X.Scale * canvas.Size.X.Offset,
+				y = name.Position.Y.Scale * canvas.Size.Y.Offset,
+				w = longest * name.TextSize * 0.65,
+				h = #lines * name.TextSize,
+			}
+			for _, other in boxes do
+				if math.abs(box.x - other.x) * 2 < box.w + other.w - 8 and math.abs(box.y - other.y) * 2 < box.h + other.h - 8 then
+					table.insert(clashes, `{other.id}/{box.id}`)
+				end
+			end
+			table.insert(boxes, box)
+		end
+		check(#clashes == 0, `no realm name lies over another (clashing: {table.concat(clashes, ", ")})`)
 		check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not duchyBorders.Visible, "only the realm borders are drawn")
 		-- Your own lands are ringed as one piece: no line of the gold outline runs between two of them.
 		local ringed = {}
@@ -1241,7 +1300,7 @@ local function mapCameraChecks()
 
 		-- Zoomed in: the same realm falls into duchies of its own shades.
 		check(flyToProvince("winterfell", atlasZoom), "a flight down to the duchies")
-		local winterfellShade, wolfswoodShade = colourOf(atlasFills, "winterfell"), colourOf(atlasFills, "wolfswood")
+		local winterfellShade, wolfswoodShade = colourOf(detailFills, "winterfell"), colourOf(detailFills, "wolfswood")
 		check(winterfellShade ~= nil and wolfswoodShade ~= nil and winterfellShade ~= wolfswoodShade, "neighbouring duchies of one realm differ in shade")
 		check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE NORTH", "TextLabel") == nil and duchyBorders.Visible,
 			"the duchies are named and bordered, the realm names are gone")
@@ -1252,7 +1311,7 @@ local function mapCameraChecks()
 	-- The colours are drawn by 3D cameras, which Roblox redraws late. A camera that moved with the
 	-- view would leave them trailing behind the borders, so no camera may ever move.
 	local cameras = {}
-	for _, layer in { fills, atlasFills } do
+	for _, layer in { fills, detailFills } do
 		for _, node in reals[layer]:GetDescendants() do
 			if node.ClassName == "Camera" then
 				table.insert(cameras, { node, node.CFrame })
@@ -1269,7 +1328,7 @@ local function mapCameraChecks()
 	end
 	-- Each tile's camera frames exactly its own rectangle of the map.
 	local framed, covered = true, 0
-	for _, layer in { fills, atlasFills } do
+	for _, layer in { fills, detailFills } do
 		for _, tile in tiles(layer) do
 			local camera = tile:FindFirstChild("Camera") -- (Lune cannot read CurrentCamera back)
 			local x, y = tile.Position.X.Scale * MapData.width, tile.Position.Y.Scale * MapData.height
@@ -1519,7 +1578,7 @@ local function mapCameraChecks()
 	settle()
 	left, top, right, bottom = frameEdges()
 	check(near(canvasZoom(), 1188 / (bounds.maxX - bounds.minX) * MapConfig.View.FitMargin, ZOOM_EPS) and near(left, 0, 1) and near(right, 1188, 1) and top < 0 and bottom > 662
-		and MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not atlasFills.Visible,
+		and MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not detailFills.Visible,
 		"with FitMode \"fill\" the whole-map view covers the map area and is still the political map")
 	MapController.focusProvince("harrenhal", 1000)
 	settle()
@@ -1529,7 +1588,7 @@ local function mapCameraChecks()
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 
 	-- The blend zone: the realm colours fade out over the duchies.
-	check(countWedges(atlasFills) == wedgeCount, "the duchy view is drawn with the same triangles")
+	check(countWedges(detailFills) == wedgeCount, "the duchy view is drawn with the same triangles")
 	check(flyToProvince("harrenhal", blendZoom), `a flight to zoom {string.format("%.2f", blendZoom)} (the blend zone) ends there`)
 	local blend = MapController.blend()
 	check(MapController.zoomLevel() == "blend" and blend > 0.05 and blend < MapConfig.Zoom.BorderSwitch, `that zoom is in the blend zone (blend {string.format("%.2f", blend)})`)
@@ -1547,18 +1606,23 @@ local function mapCameraChecks()
 		local sea = mapRoot.BackgroundColor3
 		return near(sea.R, expected.R, 1e-3) and near(sea.G, expected.G, 1e-3) and near(sea.B, expected.B, 1e-3)
 	end
-	check(atlasFills.Visible and fills.Visible and near(politicalFade() or -1, blend, 1e-3) and seaIs(MapConfig.Sea),
-		"the duchies show through the fading realm colours, on the same sea")
+	-- Tiles overlap to hide their seams: a half-transparent one would show the overlap as a grid.
+	check(fills.Visible and politicalFade() == 0 and seaIs(MapConfig.Sea), "the realm colours stay solid while their names fade, on the same sea")
 	local northLabel = mapRoot:FindFirstChild("RealmLabel_north", true)
 	check(northLabel.Visible and northLabel.TextTransparency > 0, "the realm names are fading")
 
 	-- Zoomed in: duchies, and hovering lights up the one under the pointer.
 	check(flyToProvince("harrenhal", atlasZoom), `a flight to zoom {string.format("%.2f", atlasZoom)} ends there`)
 	check(MapController.zoomLevel() == "atlas" and MapController.blend() == 1, "that zoom is fully zoomed in")
-	check(atlasFills.Visible and not fills.Visible and not northLabel.Visible, "the realm colours and names are gone")
+	local function placeName(provinceId: string)
+		return mapRoot:FindFirstChild(`Province_{provinceId}`, true):FindFirstChild("Label")
+	end
+	check(placeName("barrowlands").Visible and not placeName("winterfell").Visible,
+		"a castle is named under its icon, unless its duchy name already says so")
+	check(detailFills.Visible and not fills.Visible and not northLabel.Visible, "the realm colours and names are gone")
 	local kingdomBorders = mapRoot:FindFirstChild("KingdomBorders", true)
 	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and duchyBorders.Visible, "realm and duchy borders are drawn")
-	local atlasLand = atlasFills
+	local atlasLand = detailFills
 	local function atlasColours()
 		local colours = {}
 		for index, part in reals[atlasLand]:GetDescendants() do
@@ -1568,11 +1632,11 @@ local function mapCameraChecks()
 		end
 		return colours
 	end
-	local harrenhalShade, riverrunShade = colourOf(atlasFills, "harrenhal"), colourOf(atlasFills, "riverrun")
+	local harrenhalShade, riverrunShade = colourOf(detailFills, "harrenhal"), colourOf(detailFills, "riverrun")
 	UserInputService.InputChanged:Fire({ UserInputType = MouseMovement, Position = screenAt(harrenhal.x, harrenhal.y) })
-	check(colourOf(atlasFills, "harrenhal") ~= harrenhalShade and colourOf(atlasFills, "riverrun") == riverrunShade, "hovering lights up only that duchy")
+	check(colourOf(detailFills, "harrenhal") ~= harrenhalShade and colourOf(detailFills, "riverrun") == riverrunShade, "hovering lights up only that duchy")
 	UserInputService.InputChanged:Fire({ UserInputType = MouseMovement, Position = screenAt(990, 20) })
-	check(colourOf(atlasFills, "harrenhal") == harrenhalShade, "leaving it restores it")
+	check(colourOf(detailFills, "harrenhal") == harrenhalShade, "leaving it restores it")
 
 	-- Terrain mode keeps the atlas: kingdom borders in the house colours, a faint fill on hover.
 	click(guiRoot():FindFirstChild("Mode_terrain", true))
@@ -1633,7 +1697,7 @@ local function mapCameraChecks()
 	check(canvasOnFills() and camerasUnmoved(), "nor when the map is dragged, and the colours move with the borders")
 	local hidden, wrong, sharp = 0, 0, true
 	local view = mapRoot.AbsoluteSize
-	for _, layer in { fills, atlasFills } do
+	for _, layer in { fills, detailFills } do
 		for _, tile in tiles(layer) do
 			local x = canvasNode.Position.X.Offset + tile.Position.X.Scale * canvasNode.Size.X.Offset
 			local y = canvasNode.Position.Y.Offset + tile.Position.Y.Scale * canvasNode.Size.Y.Offset
@@ -1659,10 +1723,10 @@ local function mapCameraChecks()
 	-- The data modes stay political when zoomed in; the terrain mode shares the atlas palette.
 	check(flyToProvince("harrenhal", atlasZoom), "the atlas zoom again")
 	click(guiRoot():FindFirstChild("Mode_realm", true))
-	check(MapController.blend() == 0 and fills.Visible and politicalFade() == 0 and not atlasFills.Visible, "the Realm mode keeps its data colours when zoomed in (no atlas)")
+	check(MapController.blend() == 0 and fills.Visible and politicalFade() == 0 and not detailFills.Visible, "the Realm mode keeps its data colours when zoomed in (no atlas)")
 	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and duchyBorders.Visible, "with its black borders and the duchy borders")
 	click(guiRoot():FindFirstChild("Mode_terrain", true))
-	check(MapController.blend() == 1 and atlasFills.Visible, "the Terrain mode turns into the atlas when zoomed in")
+	check(MapController.blend() == 1 and detailFills.Visible, "the Terrain mode turns into the atlas when zoomed in")
 	click(findByText("[ ]", "TextButton"))
 	settle()
 	local function isSandy(c): boolean
@@ -1862,14 +1926,31 @@ regionLookChecks()
 
 -- Back to the lobby, and lead another house ------------------------------------------------------
 clock.now += 30
-if not findByText("Change house", "TextButton") then
-	click(findByText("Campaign", "TextButton") or findByText("Not saved!", "TextButton"))
+local function lobbySays(fragment: string): boolean
+	for _, node in reals[lobby]:GetDescendants() do
+		if (node.ClassName == "TextLabel" or node.ClassName == "TextButton") and string.find(node.Text, fragment, 1, true) then
+			return true
+		end
+	end
+	return false
 end
+if findByText("Change house", "TextButton") then
+	click(findByText("Close", "TextButton"))
+end
+-- The menu reads the save slot as it opens, so the lobby's own read, a moment later, is too soon.
+click(findByText("Campaign", "TextButton") or findByText("Not saved!", "TextButton"))
 local change = findByText("Change house", "TextButton")
 check(change ~= nil, "the campaign menu offers changing house")
 if change then
 	click(change)
 	check(lobby.Visible and not guiRoot().Root.Game.Visible and store:myHouseId() == nil, "it returns to the lobby")
+	-- The server's clock and the client's wait both pass the cooldown.
+	clock.now += GameConfig.Network.SaveInfoCooldownSeconds + 1
+	task.wait(GameConfig.Network.SaveInfoCooldownSeconds + 0.3)
+	pump()
+	local load = findByText("Load saved campaign", "TextButton")
+	check(load ~= nil and load:GetAttribute("Enabled") == true and lobbySays("Last save:"), "the lobby still offers the save when its first read of the slot came too soon")
+	check(not lobbySays("leaves that save untouched") and lobbySays("carries on the running campaign"), "back from a game, the lobby says the campaign carries on and keeps saving")
 	click(findByText("House Lannister", "TextLabel").Parent)
 	click(findByText("Lead House Lannister", "TextButton"))
 	check(store:myHouseId() == "lannister" and guiRoot().Root.Game.Visible, "another house can then be led")

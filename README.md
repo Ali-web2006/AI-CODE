@@ -137,11 +137,10 @@ default.project.json        Rojo mapping (ReplicatedStorage.Shared, ServerScript
 src/ReplicatedStorage/Shared   config, types, content, pure rules, protocol, text, utilities
 src/ServerScriptService        Bootstrap + Simulation (domain) + App (sessions, routing, saves) + Services (Roblox adapters)
 src/StarterPlayer/...          ClientBootstrap + Controllers (net, state, map, UI) + UI (theme, components, panels)
-tests/                         Lune test runner, harness, specs A–L, place check, UI smoke test, reports
+tests/                         Lune test runner, harness, specs A–O, place check, UI smoke test, reports
 tools/check_roblox_api.py      static Roblox API usage check
 tools/typecheck/               strict Luau type check (official analyzer + Roblox definitions)
 tools/mapgen/                  map geometry generator (traces a reference map) and the house sigils
-tools/render_map_preview.py    PNG preview of the world map from MapData and SigilArt
 docs/                          ARCHITECTURE, GAME_DESIGN, PHASES, TEST_PLAN
 ASSETS.md                      every map image and data file and how it was made
 ```

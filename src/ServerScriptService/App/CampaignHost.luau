@@ -241,7 +241,6 @@ end
 function CampaignHost.playerJoined(self: CampaignHost, userId: number, name: string)
 	self.sessions:join(userId, name)
 	self.playerSeq[userId] = 0
-	self.reportedSaveFailure = nil -- a newcomer has not heard of it yet
 	local reserved = self.sessions:reservedHouseFor(userId)
 	if reserved then
 		local claim = self.sessions:claimHouse(userId, reserved, function(houseId)
@@ -313,7 +312,7 @@ function CampaignHost.sessionView(self: CampaignHost, userId: number): { [string
 		players = players,
 		reservedHouseIds = reserved,
 		environment = self.environment,
-		saveFailing = self.saveFailing,
+		saveFailing = self.saveFailing and hostUserId == userId,
 		anyPlayerMayPause = self.config.Sessions.AnyPlayerMayPause,
 		persistence = {
 			available = self.persistence.available,
@@ -371,15 +370,11 @@ function CampaignHost.handleSelectHouse(self: CampaignHost, userId: number, payl
 	return ok(`You now lead {houseName}.`, { houseId = payload.houseId })
 end
 
--- Gives the player's house up and returns them to the lobby; the AI governs it from then on. Only
--- the host may, so that a guest cannot hop from house to house spending each one's gold and men.
+-- Gives the player's house up and returns them to the lobby; the AI governs it from then on.
 function CampaignHost.handleLeaveHouse(self: CampaignHost, userId: number): Result
 	local houseId = self.sessions:houseOf(userId)
 	if not houseId then
 		return reject(Codes.NoHouse, "You do not lead a house.")
-	end
-	if not self.sessions:isHost(userId) then
-		return reject(Codes.NotAuthorized, "Only the host may change house in a shared campaign.")
 	end
 	local session = self.sessions:session(userId) :: SessionRegistry.Session
 	self.sessions:release(userId)
@@ -468,10 +463,11 @@ function CampaignHost.handleGetSaveInfo(self: CampaignHost, userId: number): Res
 	end
 	local record = read.record
 	if not record then
-		return ok("No saved campaign.", { exists = false })
+		return ok("No saved campaign.", { exists = false, claimed = false })
 	end
 	return ok("", {
 		exists = true,
+		claimed = self.slotRevisions[userId] ~= nil, -- the running campaign writes to this save
 		summary = record.summary,
 		savedAt = record.savedAt,
 		revision = record.revision,
@@ -837,6 +833,13 @@ function CampaignHost.collectReplication(self: CampaignHost, force: boolean?): {
 			end
 		end
 		local events = Snapshot.filterEvents(changes.events, session.houseId)
+		if session.userId ~= self.sessions:hostUserId() then
+			for index = #events, 1, -1 do
+				if events[index].kind == "SaveFailed" then
+					table.remove(events, index) -- saving is the host's business
+				end
+			end
+		end
 		if #events > 0 then
 			payload.events = events
 			hasContent = true

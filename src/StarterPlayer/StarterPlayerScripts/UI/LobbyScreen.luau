@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CalendarDate = require(ReplicatedStorage.Shared.Util.CalendarDate)
 local CharacterRules = require(ReplicatedStorage.Shared.Rules.CharacterRules)
+local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local CampaignMenu = require(script.Parent.CampaignMenu)
@@ -100,16 +101,29 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context): UIContext.Pan
 	local highlighted: string? = nil
 	local saveInfoText = "Checking for a saved campaign..."
 	local saveInfoRequested = false
+	local saveClaimed = false -- the running campaign already writes to that save
 	local visible = false
 	local render: () -> ()
 
-	local function requestSaveInfo()
+	local requestSaveInfo: () -> ()
+	requestSaveInfo = function()
 		local persistence = store.session.persistence
 		if saveInfoRequested or not store.session.isHost or not (persistence and persistence.available) then
 			return
 		end
 		saveInfoRequested = true
 		ctx.run(Commands.GetSaveInfo, nil, "lobby-saveinfo", function(result)
+			-- The Campaign menu reads the slot too: if it just did, ask again once allowed.
+			if result.code == Protocol.ResultCodes.RateLimited then
+				task.delay(GameConfig.Network.SaveInfoCooldownSeconds, function()
+					saveInfoRequested = false
+					if visible then
+						requestSaveInfo()
+					end
+				end)
+				return
+			end
+			saveClaimed = result.ok and result.data ~= nil and result.data.claimed == true
 			saveInfoText = CampaignMenu.describeSave(result)
 			if result.ok and result.data and not result.data.exists then
 				saveInfoText = "No saved campaign yet."
@@ -219,7 +233,9 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context): UIContext.Pan
 				})
 				if string.find(saveInfoText, "Last save", 1, true) then
 					UI.label({
-						text = "Starting a new campaign leaves that save untouched: autosave stays off until you load it or choose to replace it.",
+						text = if saveClaimed
+							then "Leading a house carries on the running campaign, which keeps saving to this slot."
+							else "Starting a new campaign leaves that save untouched: autosave stays off until you load it or choose to replace it.",
 						wrap = true,
 						size = Theme.TextSize.Small,
 						color = Colors.InkMuted,

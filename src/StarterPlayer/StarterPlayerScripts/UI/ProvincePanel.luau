@@ -34,11 +34,6 @@ local ProvincePanel = {}
 local CONNECTION_NAMES = { road = "road", river = "river", sea = "sea lane", pass = "mountain pass", wild = "wilderness" }
 local BUSY = "Waiting for the server..."
 
--- The house holds a province: owns it and no other house occupies it (levies can be raised there).
-local function holds(view: { [string]: any }, houseId: string): boolean
-	return view.ownerHouseId == houseId and (view.occupierHouseId == nil or view.occupierHouseId == houseId)
-end
-
 type CallPlan = { armies: number, troops: number, withLevies: number }
 
 --[[
@@ -53,7 +48,7 @@ local function callPlan(store: any, house: { [string]: any }, houseId: string, r
 	local plan: CallPlan = { armies = 0, troops = 0, withLevies = 0 }
 	for _, provinceId in house.provinceIds do
 		local view = store:province(provinceId)
-		if view and holds(view, houseId) and (view.levies or 0) >= config.MinArmySize then
+		if view and MilitaryRules.holds(view, houseId) and (view.levies or 0) >= config.MinArmySize then
 			plan.withLevies += 1
 			local reachable = provinceId == rallyId
 			if not reachable then
@@ -148,7 +143,7 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 			Tooltip.setText(shipsRow, `Ships this province adds to its holder's fleet; each carries {config.ShipCapacity} men.`)
 		end
 
-		-- Armies standing here (an army on the road counts where it set out from).
+		-- Armies standing here (ReplicaStore.armiesIn places the marching ones).
 		local armies = store:armiesIn(provinceId)
 		if #armies > 0 then
 			local list = UI.create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 11, Parent = content })
@@ -187,7 +182,7 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 		if not myHouse then
 			return
 		end
-		local held = holds(view, myHouseId)
+		local held = MilitaryRules.holds(view, myHouseId)
 		local military: { [string]: any }? = myHouse.military
 		local fielded = if military then military.armies or 0 else #store:armiesOf(myHouseId)
 		local card = UI.card({ LayoutOrder = 12, Parent = content, BackgroundColor3 = Colors.ParchmentDeep })
@@ -460,17 +455,19 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 				or changes.session
 				or (provinceId ~= nil and changes.provinces[provinceId] == true)
 				or (myHouseId ~= nil and changes.houses[myHouseId] == true and houseKey(store:house(myHouseId)) ~= renderedHouseKey)
-			if not relevant and provinceId ~= nil then
-				-- An army that arrives here, or one listed here that left, changed or no longer exists.
-				for armyId in changes.armies do
-					local army = store:army(armyId)
-					local listed = listedArmies[armyId]
-					if (listed ~= nil or (army ~= nil and army.locationId == provinceId))
-						and (army == nil or listed ~= ArmyInfo.structuralKey(army)) then
+			-- An army that arrives, passes halfway as the days go by, leaves or changes.
+			if not relevant and provinceId ~= nil and (changes.clock or next(changes.armies) ~= nil) then
+				local gone = 0
+				for _ in listedArmies do
+					gone += 1
+				end
+				for _, army in store:armiesIn(provinceId) do
+					gone -= 1
+					if listedArmies[army.id] ~= ArmyInfo.structuralKey(army) then
 						relevant = true
-						break
 					end
 				end
+				relevant = relevant or gone ~= 0
 			end
 			if relevant then
 				render()

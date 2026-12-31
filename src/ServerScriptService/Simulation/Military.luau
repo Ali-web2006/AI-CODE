@@ -82,12 +82,6 @@ local function men(count: number): string
 	return EventText.troops(count)
 end
 
--- The house owns the province and no other house occupies it: it may raise levies there, and
--- the province's ships sail for it.
-function Military.holdsProvince(province: ProvinceState, houseId: string): boolean
-	return province.ownerHouseId == houseId and (province.occupierHouseId == nil or province.occupierHouseId == houseId)
-end
-
 -- The house controls the ground: its own unoccupied land, or land it occupies. Armies resupply there.
 local function controls(province: ProvinceState, houseId: string): boolean
 	if province.occupierHouseId ~= nil then
@@ -108,18 +102,13 @@ function Military.isIdle(army: ArmyState): boolean
 	return #army.route == 0
 end
 
--- In transit on a sea leg: the army is aboard ships.
-function Military.atSea(army: ArmyState): boolean
-	return MilitaryRules.atSea(army)
-end
-
 -- Ships --------------------------------------------------------------------------------------
 
 -- The house's fleet: ships of every province it holds.
 function Military.shipsTotal(sim: SimContext, houseId: string): number
 	local total = 0
 	for _, province in CampaignState.ownedProvinces(sim.state, houseId) do
-		if Military.holdsProvince(province, houseId) then
+		if MilitaryRules.holds(province, houseId) then
 			total += MilitaryRules.ships(province.id, province.development)
 		end
 	end
@@ -130,7 +119,7 @@ end
 function Military.shipsInUse(sim: SimContext, houseId: string): number
 	local total = 0
 	for _, army in CampaignState.armiesOf(sim.state, houseId) do
-		if Military.atSea(army) then
+		if MilitaryRules.atSea(army) then
 			total += MilitaryRules.shipsNeeded(MilitaryRules.troops(army.units), sim.config.Military)
 		end
 	end
@@ -364,7 +353,7 @@ function Military.checkRaiseArmy(sim: SimContext, houseId: string, provinceId: s
 	if province.ownerHouseId ~= houseId then
 		return reject(Codes.NotOwner, `{definition.name} does not belong to your house.`)
 	end
-	if not Military.holdsProvince(province, houseId) then
+	if not MilitaryRules.holds(province, houseId) then
 		return reject(Codes.NotOwner, `{definition.name} is occupied; its levies cannot be raised.`)
 	end
 	local debt = debtCheck(sim, houseId)
@@ -430,7 +419,7 @@ function Military.checkRaiseAllLevies(sim: SimContext, houseId: string, rallyPro
 	if rally.ownerHouseId ~= houseId then
 		return reject(Codes.NotOwner, `{definition.name} does not belong to your house.`)
 	end
-	if not Military.holdsProvince(rally, houseId) then
+	if not MilitaryRules.holds(rally, houseId) then
 		return reject(Codes.NotOwner, `{definition.name} is occupied; your levies cannot gather there.`)
 	end
 
@@ -454,7 +443,7 @@ function Military.checkRaiseAllLevies(sim: SimContext, houseId: string, rallyPro
 	local anyLevies = false
 	for _, provinceId in order do
 		local province = state.provinces[provinceId]
-		if Military.holdsProvince(province, houseId) and province.levies >= config.MinArmySize then
+		if MilitaryRules.holds(province, houseId) and province.levies >= config.MinArmySize then
 			anyLevies = true
 			local route: { string }? = {}
 			if provinceId ~= rallyProvinceId then
@@ -818,10 +807,8 @@ function Military.applyDisbandArmy(sim: SimContext, houseId: string, armyId: str
 	local troops = MilitaryRules.troops(army.units)
 	local groundId = MilitaryRules.groundOf(army, CampaignState.todayNumber(state))
 	local ground = state.provinces[groundId]
-	local returned = 0
-	if ground and not Military.atSea(army) and Military.holdsProvince(ground, houseId) then
-		returned = math.min(troops, math.max(0, MilitaryRules.provinceLevyMax(ground, sim.config.Military) - ground.levies))
-	end
+	local leviesMax = if ground then MilitaryRules.provinceLevyMax(ground, sim.config.Military) else 0
+	local returned = MilitaryRules.returnedOnDisband(army, ground, leviesMax, troops, houseId)
 	if returned > 0 then
 		ground.levies += returned
 		sim.journal:markProvince(groundId)
@@ -893,7 +880,7 @@ end
 	morale. An army reduced below half of MinArmySize deserts entirely.
 ]]
 local function supplyTick(sim: SimContext, army: ArmyState)
-	if Military.atSea(army) then
+	if MilitaryRules.atSea(army) then
 		return
 	end
 	local config = sim.config.Military
@@ -995,7 +982,7 @@ local function refillPools(sim: SimContext)
 			local levies = math.min(province.levies, leviesMax)
 			local garrison = math.min(province.garrisonTroops, garrisonMax)
 			local houseId = province.ownerHouseId
-			if Military.holdsProvince(province, houseId) then
+			if MilitaryRules.holds(province, houseId) then
 				garrison = math.min(garrisonMax, garrison + ceilWhole(garrisonMax * config.GarrisonReplenishPerMonth))
 				room[houseId] = (room[houseId] or 0) + leviesMax - levies
 				local ask = math.min(leviesMax - levies, ceilWhole(leviesMax * config.LevyReplenishPerMonth))

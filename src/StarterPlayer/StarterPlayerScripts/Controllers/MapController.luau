@@ -6,12 +6,12 @@
 	levels, camera, colours) is in UI/MapConfig.
 
 	Layers inside the map container (bottom to top):
-	  AtlasFills   map-sized frame holding the layer seen zoomed in: each province in its duchy
+	  DetailFills  map-sized frame holding the layer seen zoomed in: each province in its duchy
 	               shade (its realm's colour, lighter or darker), or in the Terrain mode the land's
 	               lore colour (MapConfig.terrainColor and featureColor)
 	  Fills        map-sized frame holding the layer seen zoomed out: each province in its realm's
-	               colour, or the data mode's colour. In the blend zone it fades out
-	               (ImageTransparency), uncovering the layer underneath
+	               colour, or the data mode's colour. Past Zoom.BorderSwitch it turns transparent,
+	               uncovering the layer underneath
 	               Both are cut into tiles (MapConfig.Tiles). Each tile is a ViewportFrame looking
 	               straight down at flat triangles (FlatTriangles; a model per sub-territory or
 	               feature, named by its id) with a camera that never moves: panning and zooming
@@ -32,11 +32,12 @@
 	one of its vassals (HouseDefinitions.liege) holds it, else the colour of the realm that took it.
 
 	Zoom levels (MapConfig.Zoom, multiples of the whole-map view's zoom). Realms below BlendStart.
-	Across the blend zone (BlendStart to BlendEnd) the top layer fades out and the realm names fade
-	with it; once the zoom passes Zoom.BorderSwitch of the way, duchy names and duchy borders
-	replace them, and hovering lights up one duchy (zoomed out it outlines the realm). Atlas from
-	Zoom.Atlas, Close from Zoom.Close (settlements come with Part C of the map upgrade). The colour
-	blend applies in the houses and terrain modes only: the data modes (realm, relations, wealth,
+	Across the blend zone (BlendStart to BlendEnd) the realm names fade; once the zoom passes
+	Zoom.BorderSwitch of the way, the duchies' colours, names and borders replace the realms' at
+	once, and hovering lights up one duchy (zoomed out it outlines the realm). The colours do not
+	cross-fade: tiles overlap to hide their seams, and a half-transparent tile shows its overlap as
+	a grid. Atlas from Zoom.Atlas, Close from Zoom.Close (settlements come with Part C of the map
+	upgrade). This applies in the houses and terrain modes only: the data modes (realm, relations, wealth,
 	military) keep their colours at every zoom and always show duchy borders.
 
 	Camera. The view is framed by MapConfig.View.Bounds: the whole-map view fits the frame to the
@@ -112,7 +113,7 @@ type Sub = {
 	wedges: { WedgePart },
 	atlasColor: Color3, -- its colour in the atlas look (Terrain mode, zoomed in)
 	detail: Color3, -- on the layer underneath, shown zoomed in: the duchy's, or the atlas colour
-	atlasWedges: { WedgePart },
+	detailWedges: { WedgePart },
 	bounds: { Polygon.Bounds },
 }
 
@@ -121,7 +122,8 @@ type Sub = {
 type FeatureFill = { color: Color3, terrainColor: Color3, shown: Color3, wedges: { WedgePart } }
 
 type RealmLabel = { label: TextLabel, halo: UIStroke, size: number } -- size: sqrt of its area
-type LocationNode = { button: TextButton, label: TextLabel, garrison: TextLabel?, provinceId: string? }
+-- repeatsDuchy: its duchy's name stands over the icon and is the same word.
+type LocationNode = { button: TextButton, label: TextLabel, garrison: TextLabel?, provinceId: string?, repeatsDuchy: boolean }
 type FeatureLabel = { label: TextLabel }
 
 -- A camera flight: the view centre (map units) and the zoom, eased from start to target.
@@ -136,12 +138,12 @@ local FIELD_OF_VIEW = 40
 local ZOOM_FLOOR = 0.01
 
 -- One tile of the land: its rectangle in map units (overlap included) and the two looks' views.
-type Tile = { minX: number, minY: number, maxX: number, maxY: number, political: ViewportFrame, atlas: ViewportFrame }
+type Tile = { minX: number, minY: number, maxX: number, maxY: number, political: ViewportFrame, detail: ViewportFrame }
 
 local options: Options
 local container: Frame
 local fillsLayer: Frame
-local atlasLayer: Frame
+local detailLayer: Frame
 local tiles: { Tile } = {}
 local canvas: Frame
 local duchyBorderLayer: Frame
@@ -307,7 +309,7 @@ end
 
 --[[
 	Men present in every province, for the military mode: its garrison plus the troops of the
-	armies located there (an army on the road counts where it set out from). Returns true when any
+	armies standing there (ReplicaStore.armiesIn places the marching ones). Returns true when any
 	count changed, so the map is recoloured only then.
 ]]
 local function recomputeMen(): boolean
@@ -316,10 +318,8 @@ local function recomputeMen(): boolean
 	for _, provinceId in Content.provinceIds do
 		local view = store:province(provinceId)
 		counts[provinceId] = if view then view.garrisonTroops or 0 else 0
-	end
-	for _, army in store.campaign.armies or {} do
-		if counts[army.locationId] ~= nil then
-			counts[army.locationId] += army.troops or 0
+		for _, army in store:armiesIn(provinceId) do
+			counts[provinceId] += army.troops or 0
 		end
 	end
 	local changed = false
@@ -418,7 +418,7 @@ local function recolorSub(sub: Sub)
 	local detail = detailColor(sub)
 	if detail ~= sub.detail then
 		sub.detail = detail
-		paint(sub.atlasWedges, detailDisplayColor(sub))
+		paint(sub.detailWedges, detailDisplayColor(sub))
 	end
 end
 
@@ -515,7 +515,7 @@ local function highlightRegion(regionId: string, on: boolean)
 		end
 		local fill = 1 - MapConfig.Atlas.HoverFillTransparency
 		for _, sub in subsByRegion[regionId] or {} do
-			paint(sub.atlasWedges, if on then sub.detail:Lerp(regionColors[regionId], fill) else sub.detail)
+			paint(sub.detailWedges, if on then sub.detail:Lerp(regionColors[regionId], fill) else sub.detail)
 		end
 	else
 		local glow = glowByRegion[regionId]
@@ -530,7 +530,7 @@ local function repaintProvince(provinceId: string)
 	for _, sub in subsByProvince[provinceId] or {} do
 		paint(sub.wedges, displayColor(sub))
 		if not atlasLook then
-			paint(sub.atlasWedges, detailDisplayColor(sub))
+			paint(sub.detailWedges, detailDisplayColor(sub))
 		end
 	end
 end
@@ -635,17 +635,18 @@ local function updateBorders()
 end
 
 --[[
-	The top layer (realm colours, or the Terrain mode's political look) fades out continuously over
-	the one underneath (one property per tile, no per-triangle work). Once the zoom passes
-	Zoom.BorderSwitch the names and borders switch to the duchies', and a hovered duchy is
-	re-highlighted in the new look.
+	Past Zoom.BorderSwitch the top layer turns transparent, uncovering the duchies (one property
+	per tile, no per-triangle work): all at once, never half, or the overlaps would show as a grid.
+	The layer underneath is shown from the start of the blend zone so it is already drawn by then.
+	Names, borders and the hover switch at the same moment.
 ]]
 local function applyBlend(t: number, detailed: boolean)
+	local uncovered = t > 0 and t >= MapConfig.Zoom.BorderSwitch
 	for _, tile in tiles do
-		tile.political.ImageTransparency = t
+		tile.political.ImageTransparency = if uncovered then 1 else 0
 	end
-	fillsLayer.Visible = t < 1
-	atlasLayer.Visible = t > 0
+	fillsLayer.Visible = not uncovered
+	detailLayer.Visible = t > 0
 	container.BackgroundColor3 = if mode == "terrain" then MapConfig.Sea:Lerp(MapConfig.Atlas.Sea, t) else MapConfig.Sea
 	local atlas = mode == "terrain" and detailed
 	if atlas ~= atlasLook or detailed ~= zoomedIn then
@@ -696,11 +697,11 @@ local function styleForZoom()
 	local showLabels = zoom >= MapConfig.LocationLabelZoom
 	for _, node in locations do
 		node.button.Visible = showIcons
-		node.label.Visible = showLabels
+		node.label.Visible = showLabels and not (detailed and node.repeatsDuchy)
 		local garrison = node.garrison
 		if garrison then
 			-- Under the holding's name when names are shown, else right under the icon.
-			garrison.Position = UDim2.new(0.5, 0, 1, if showLabels then MapConfig.GarrisonBelowName else 1)
+			garrison.Position = UDim2.new(0.5, 0, 1, if node.label.Visible then MapConfig.GarrisonBelowName else 1)
 			garrison.Visible = mode == "military"
 		end
 	end
@@ -765,7 +766,7 @@ local function cullTiles(origin: Vector2)
 			and origin.Y + (tile.minY - marginY) * zoom < size.Y
 			and origin.Y + (tile.maxY + marginY) * zoom > 0
 		tile.political.Visible = visible
-		tile.atlas.Visible = visible
+		tile.detail.Visible = visible
 	end
 end
 
@@ -776,7 +777,7 @@ local function applyView()
 	local origin = Vector2.new(math.round(offset.X), math.round(offset.Y))
 	local position = UDim2.fromOffset(origin.X, origin.Y)
 	local size = UDim2.fromOffset(math.round(MAP_WIDTH * zoom), math.round(MAP_HEIGHT * zoom))
-	for _, frame in { atlasLayer, fillsLayer, canvas } do
+	for _, frame in { detailLayer, fillsLayer, canvas } do
 		frame.Position = position
 		frame.Size = size
 	end
@@ -1192,7 +1193,7 @@ local function buildTiles()
 				maxX = maxX,
 				maxY = maxY,
 				political = tileView(name, minX, minY, maxX, maxY, fillsLayer),
-				atlas = tileView(name, minX, minY, maxX, maxY, atlasLayer),
+				detail = tileView(name, minX, minY, maxX, maxY, detailLayer),
 			})
 		end
 	end
@@ -1200,7 +1201,7 @@ end
 
 -- Draws one sub-territory or feature (its outlines triangulated once) into every tile it reaches,
 -- in both looks, and collects its wedges for repainting.
-local function addLand(id: string, paths: { Polygon.Path }, color: Color3, atlasColor: Color3, wedges: { WedgePart }, atlasWedges: { WedgePart })
+local function addLand(id: string, paths: { Polygon.Path }, color: Color3, atlasColor: Color3, wedges: { WedgePart }, detailWedges: { WedgePart })
 	local triangles: { number } = {}
 	for _, path in paths do
 		for _, value in Polygon.triangulate(path) do
@@ -1218,7 +1219,7 @@ local function addLand(id: string, paths: { Polygon.Path }, color: Color3, atlas
 			end
 		end
 		if #reached > 0 then
-			for _, look in { { view = tile.political, color = color, into = wedges }, { view = tile.atlas, color = atlasColor, into = atlasWedges } } do
+			for _, look in { { view = tile.political, color = color, into = wedges }, { view = tile.detail, color = atlasColor, into = detailWedges } } do
 				local parts: { WedgePart } = {}
 				FlatTriangles.addList(parts, reached, 0, look.color)
 				local model = Instance.new("Model")
@@ -1237,7 +1238,7 @@ end
 local function buildFills()
 	buildTiles()
 	for _, sub in subs do
-		addLand(sub.data.id, sub.data.paths, sub.color, sub.detail, sub.wedges, sub.atlasWedges)
+		addLand(sub.data.id, sub.data.paths, sub.color, sub.detail, sub.wedges, sub.detailWedges)
 	end
 	for _, feature in MapData.specialFeatures do
 		local color = MapConfig.FeatureColors[feature.id] or fromHex(feature.color)
@@ -1356,11 +1357,17 @@ local function duchySpot(provinceId: string): (Vector2, boolean)
 	end
 	local spot = Vector2.new(x, y)
 	for _, location in MapData.locations do
-		if location.provinceId == provinceId and (Vector2.new(location.x, location.y) - spot).Magnitude < 36 then
+		if location.provinceId == provinceId and (Vector2.new(location.x, location.y) - spot).Magnitude < MapConfig.DuchyTextClearance then
 			return Vector2.new(location.x, location.y), true
 		end
 	end
 	return spot, false
+end
+
+-- A realm or duchy name as the map letters it: capitals, with a leading "THE" on its own line so
+-- the name is narrower than the land under it.
+local function mapName(name: string): string
+	return (string.gsub(string.upper(name), "^THE ", "THE\n"))
 end
 
 local function buildLabels()
@@ -1389,7 +1396,7 @@ local function buildLabels()
 			end
 		end
 		local spot: MapData.Point? = region.label or (house and house.label)
-		if largest and largestArea >= 0.6 * area then
+		if largest and largestArea >= MapConfig.RealmNameOnLargestShare * area then
 			local x, y = Polygon.centroid(largest)
 			if Polygon.contains(largest, x, y) then
 				spot = { x = x, y = y }
@@ -1397,7 +1404,7 @@ local function buildLabels()
 		end
 		if spot then
 			local textColor, halo = MapConfig.contrast(regionColors[region.id])
-			local name = string.upper((string.gsub(region.name, " of Arryn$", "")))
+			local name = mapName(MapConfig.RealmNames[region.id] or region.name)
 			local label, stroke = textLabel({ Name = `RealmLabel_{region.id}`, Text = name, TextColor3 = textColor, HaloThickness = 2, Parent = labelLayer }, halo)
 			label.AnchorPoint = Vector2.new(0.5, 0.5)
 			label.Position = scalePosition(spot.x, spot.y)
@@ -1410,13 +1417,14 @@ local function buildLabels()
 		local spot, overIcon = duchySpot(provinceId)
 		local label = textLabel({
 			Name = `DuchyLabel_{provinceId}`,
-			Text = string.upper(Content.provinces[provinceId].name),
+			Text = mapName(Content.provinces[provinceId].name),
 			TextColor3 = MapConfig.Ink,
 			HaloThickness = 1.5,
 			Parent = duchyLabelLayer,
 		}, MapConfig.Paper)
 		label.AnchorPoint = Vector2.new(0.5, if overIcon then 1 else 0.5)
-		label.Position = scalePosition(spot.X, spot.Y) + UDim2.fromOffset(0, if overIcon then -(MapConfig.IconSize // 2 + 1) else 0)
+		local shift = MapConfig.DuchyNameShift[provinceId] or 0
+		label.Position = scalePosition(spot.X + shift, spot.Y) + UDim2.fromOffset(0, if overIcon then -(MapConfig.IconSize // 2 + 1) else 0)
 		table.insert(duchyLabels, label)
 	end
 end
@@ -1500,7 +1508,12 @@ local function buildLocations()
 		Tooltip.bind(button, function()
 			return locationTooltip(location)
 		end)
-		table.insert(locations, { button = button, label = label, garrison = garrison, provinceId = provinceId })
+		local repeatsDuchy = false
+		if provinceId and location.name == Content.provinces[provinceId].name then
+			local spot, overIcon = duchySpot(provinceId)
+			repeatsDuchy = overIcon and spot.X == location.x and spot.Y == location.y
+		end
+		table.insert(locations, { button = button, label = label, garrison = garrison, provinceId = provinceId, repeatsDuchy = repeatsDuchy })
 	end
 end
 
@@ -1728,7 +1741,7 @@ local function indexData()
 			wedges = {},
 			atlasColor = atlasColorOf(data),
 			detail = shade(realm, duchyShade[data.provinceId] or 0),
-			atlasWedges = {},
+			detailWedges = {},
 			bounds = bounds,
 		}
 		table.insert(subs, sub)
@@ -1768,7 +1781,7 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 		Parent = parent,
 	})
 	-- The two looks of the land, each a map-sized frame moved with the canvas (see the header).
-	atlasLayer = UI.create("Frame", { Name = "AtlasFills", BackgroundTransparency = 1, Visible = false, ZIndex = 1, Parent = container })
+	detailLayer = UI.create("Frame", { Name = "DetailFills", BackgroundTransparency = 1, Visible = false, ZIndex = 1, Parent = container })
 	fillsLayer = UI.create("Frame", { Name = "Fills", BackgroundTransparency = 1, ZIndex = 2, Parent = container })
 
 	local dragCatcher = UI.create("TextButton", {
@@ -1843,7 +1856,7 @@ function MapController.refresh(changes: ReplicaStore.ChangeSet)
 		rebuildLegend()
 		all = true
 	end
-	if mode == "military" and (all or next(changes.provinces) ~= nil or next(changes.armies) ~= nil) then
+	if mode == "military" and (all or changes.clock or next(changes.provinces) ~= nil or next(changes.armies) ~= nil) then
 		if recomputeMen() or all then
 			rebuildLegend()
 			all = true

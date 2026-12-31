@@ -774,7 +774,7 @@ return function(t)
 		expect.equal(result.message, "The Army of Pyke marches to Lannisport (9 days).")
 		expect.deepEqual(raiders.route, { "lannisport" })
 		expect.equal(raiders.legEndDay, start + 9)
-		expect.truthy(Military.atSea(raiders), "aboard ships")
+		expect.truthy(MilitaryRules.atSea(raiders), "aboard ships")
 		local fleet = Snapshot.houseView(context, "greyjoy").military
 		expect.equal(fleet.ships, Military.shipsTotal(context, "greyjoy"))
 		expect.equal(fleet.shipsInUse, 37, "3,700 men fill 37 ships")
@@ -1324,6 +1324,27 @@ return function(t)
 		request(Commands.DisbandArmy, { armyId = "army_2" })
 		expect.equal(replica:army("army_2"), nil, "disbanded armies disappear too")
 		expect.equal(replica:province("white_harbor").levies, host.sim.state.provinces.white_harbor.levies)
+
+		-- A marching army stands where the server says it does: past halfway, in the province ahead.
+		request(Commands.RaiseArmy, { provinceId = "moat_cailin" })
+		local moved = host.sim.state.nextArmySerial - 1
+		local id = `army_{moved}`
+		request(Commands.MoveArmy, { armyId = id, provinceId = "the_twins" })
+		local function standingIn(provinceId: string): boolean
+			for _, army in replica:armiesIn(provinceId) do
+				if army.id == id then
+					return true
+				end
+			end
+			return false
+		end
+		expect.truthy(standingIn("moat_cailin"), "just set out: still home")
+		local marching = host.sim.state.armies[id]
+		while replica.campaign.clock.dayNumber * 2 < marching.legStartDay + marching.legEndDay do
+			host.sim:advanceDay()
+			pump()
+		end
+		expect.truthy(standingIn("the_twins") and not standingIn("moat_cailin"), "past halfway: in the province ahead")
 
 		-- A full snapshot carries the same armies.
 		local fresh = ReplicaStore.new()

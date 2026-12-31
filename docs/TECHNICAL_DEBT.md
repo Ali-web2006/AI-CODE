@@ -45,7 +45,7 @@ Harbor; a disband and re-raise turns morale 3 into 65 and supply into 100.
 |---|---|---|---|
 | TD-4 | Relations have no consequence; envoys are pure spending (45% of AI gold) | No economy, army or movement code reads a relation score | M4 |
 | TD-5 | Map geometry disagrees with adjacency: 18 pairs touch but cannot march, 7 links do not touch, about 79% of Dragonstone lies on the mainland, 5 sea lanes cross land | Geometry probe over `MapData` and `ProvinceDefinitions` | M3 |
-| TD-6 | The main map now follows ownership and takes colours from `HouseDefinitions`; `MapData` still carries unused house palettes, crest spots and a region owner that `generate_map.py` and the map test expect | `MapData.houses` | M3 |
+| TD-6 | The main map now follows ownership and takes colours from `HouseDefinitions`; `MapData` still carries house palettes and a region owner that only `generate_map.py` and the map test read | `MapData.houses` | M3 |
 | TD-7 | A dead ruler or commander saves but cannot be loaded | Forced-death probe: "ruler 'robert_baratheon' is dead" | M4, before any death exists |
 | TD-8 | Client sync and `PersistenceService`'s DataStore calls have no tests (the services' wiring is tested since M1) | 29 of 40 injected bugs passed every check at the audit | M4 (sync) |
 | TD-9 | Supply and disbanding use one rule since M2 (origin until halfway); contact between armies, including crossing on the road, does not exist yet | `MilitaryRules.groundOf` | M4 |

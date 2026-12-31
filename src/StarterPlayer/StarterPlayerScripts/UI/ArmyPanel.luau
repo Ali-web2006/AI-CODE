@@ -51,14 +51,10 @@ local function men(count: number): string
 	return Format.troops(count)
 end
 
--- Men a disbanded army hands back at once: what the pool of the province it stands in can take,
--- as Military.applyDisbandArmy does. The monthly refill makes up for the others.
+-- Men a disbanded army hands back at once, as the server counts them.
 local function returnedNow(store: any, army: View, houseId: string): number
 	local ground = store:province(MilitaryRules.groundOf(army :: any, ArmyInfo.today(store) or 0))
-	if MilitaryRules.atSea(army :: any) or not ground or ground.ownerHouseId ~= houseId or (ground.occupierHouseId ~= nil and ground.occupierHouseId ~= houseId) then
-		return 0
-	end
-	return math.min(army.troops, math.max(0, (ground.leviesMax or 0) - (ground.levies or 0)))
+	return MilitaryRules.returnedOnDisband(army :: any, ground, ground and ground.leviesMax or 0, army.troops, houseId)
 end
 
 local function unitTooltip(unitId: string, count: number, total: number): string

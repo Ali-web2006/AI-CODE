@@ -4,7 +4,7 @@ Builds src/ReplicatedStorage/Shared/Data/World/SigilArt.luau from the house sigi
 tools/mapgen/sigils/<houseId>.py (see sigil_kit.py for the drawing kit and conventions).
 
 Each sigil becomes layers of flat-coloured triangles in a 100 x 120 shield box; the game draws
-them with SigilView and the map preview with tools/render_map_preview.py.
+them with SigilView (on army banners).
 
 Usage:
   python3 tools/mapgen/build_sigils.py [--sheet build/sigils.png] [house ...]

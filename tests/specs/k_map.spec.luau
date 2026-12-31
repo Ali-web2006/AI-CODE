@@ -9,23 +9,10 @@ return function(t)
 	local Polygon = vr.require("ReplicatedStorage.Shared.Util.Polygon")
 	local Content = fx.Content
 
-	-- The palettes the map must use, exactly. House Stark has a steel-blue house colour (not grey,
-	-- which read as unowned land) and the Crownlands use the crown's own gold palette.
-	local PALETTES = {
-		stark = { "#DDE7F0", "#BCCEDF", "#9CB5CC", "#7E9CB8", "#6585A3", "#4F6E8C" },
-		arryn = { "#BFF3FF", "#7FE0F5", "#35C6E8", "#1FA3C4", "#0F7A99" },
-		tully = { "#4A63FF", "#2F45E0", "#2433B8", "#1C2490", "#3A2FD0" },
-		greyjoy = { "#2E2E22", "#4A4A2E", "#6B6A3A", "#A99B4A", "#D9C25A" },
-		lannister = { "#FF1E1E", "#E01010", "#B80D0D", "#F25C6A", "#FF8A8A" },
-		tyrell = { "#3DFF3D", "#1FD11F", "#12A812", "#7CFC5A", "#0B7A0B" },
-		baratheon = { "#FFF34D", "#F5DC1F", "#E8C40E", "#FFE680", "#C9A300" },
-		martell = { "#FFB04D", "#FF8A1F", "#F06A0A", "#FF9E5C", "#C9520A" },
-	}
 	local SEATS = {
 		stark = "Winterfell", arryn = "The Eyrie", tully = "Riverrun", greyjoy = "Pyke", lannister = "Casterly Rock",
 		tyrell = "Highgarden", baratheon = "Storm's End", martell = "Sunspear",
 	}
-	local CROWN_PALETTE = { "#E8BE52", "#D9A21B", "#B9850F", "#94680A", "#CC9433" }
 
 	local function isHex(value: any): boolean
 		return type(value) == "string" and string.match(value, "^#%x%x%x%x%x%x$") ~= nil
@@ -66,7 +53,7 @@ return function(t)
 		return false
 	end
 
-	t.test("the map has exactly the great houses of 297 AC with the specified palettes", function()
+	t.test("the map has exactly the great houses of 297 AC", function()
 		local great = 0
 		for _, house in MapData.houses do
 			if not house.minor then
@@ -75,17 +62,15 @@ return function(t)
 		end
 		expect.equal(great, 8, "eight great houses; the Targaryens are in exile (minor houses are flagged minor)")
 		expect.falsy(houses.targaryen, "House Targaryen is not on the 297 AC map")
-		for id, palette in PALETTES do
+		for id, seat in SEATS do
 			local house = houses[id]
 			expect.truthy(house ~= nil, `house {id} is on the map`)
-			expect.deepEqual(house.shadeColors, palette, `{id} shadeColors`)
-			expect.truthy(table.find(palette, house.primaryColor) ~= nil, `{id} primaryColor is one of its shades`)
-			expect.equal(house.seat, SEATS[id], `{id} seat`)
-			for _, field in { "name", "regionName", "sigil", "words" } do
+			expect.truthy(#house.shadeColors >= 4, `{id} has a palette for the map generator`)
+			expect.equal(house.seat, seat, `{id} seat`)
+			for _, field in { "name", "regionName" } do
 				expect.truthy(type(house[field]) == "string" and house[field] ~= "", `{id} has a {field}`)
 			end
 			expect.truthy(house.label and insideCanvas(house.label.x, house.label.y), `{id} label position`)
-			expect.truthy(house.crest and insideCanvas(house.crest.x, house.crest.y), `{id} crest position`)
 		end
 	end)
 
@@ -109,13 +94,12 @@ return function(t)
 				validPath(path, `region {region.id} path {index}`)
 			end
 		end
-		for id in PALETTES do
+		for id in SEATS do
 			expect.truthy(claimed[id], `{id} rules a region`)
 		end
 		local crownlands = regions.crownlands
 		expect.equal(crownlands.houseId, "baratheon", "the Crownlands belong to the crown, House Baratheon")
-		expect.deepEqual(crownlands.shadeColors, CROWN_PALETTE, "the Crownlands palette")
-		expect.truthy(crownlands.title and crownlands.label and crownlands.crest, "the Crownlands have their own title and crest")
+		expect.truthy(crownlands.shadeColors and crownlands.label, "the Crownlands have their own palette and label spot")
 	end)
 
 	t.test("sub-territories split each region 4-10 ways and select real provinces of that region", function()
@@ -283,7 +267,7 @@ return function(t)
 	end)
 
 	t.test("crests: art for every great house, inside the 100x120 shield box", function()
-		for id in PALETTES do
+		for id in SEATS do
 			local art = SigilArt[id]
 			expect.truthy(art ~= nil and #art.layers >= 3, `{id} has sigil art`)
 			local triangles = 0
@@ -304,22 +288,6 @@ return function(t)
 				low += #layer.tris // 6
 			end
 			expect.truthy(low >= 10 and low <= 100, `{id} has a light low-detail variant for banners ({low} triangles)`)
-		end
-		local function over(region, crest, label: string)
-			local box = { minX = math.huge, minY = math.huge, maxX = -math.huge, maxY = -math.huge }
-			for _, path in region.paths do
-				local b = Polygon.bounds(path)
-				box = { minX = math.min(box.minX, b.minX), minY = math.min(box.minY, b.minY), maxX = math.max(box.maxX, b.maxX), maxY = math.max(box.maxY, b.maxY) }
-			end
-			expect.truthy(crest.x >= box.minX and crest.x <= box.maxX and crest.y >= box.minY and crest.y <= box.maxY, label)
-		end
-		for _, region in MapData.regions do
-			local house = houses[region.houseId]
-			if house.regionName == region.name then
-				over(region, house.crest, `{house.id} crest sits over {region.id}`)
-			elseif region.crest then
-				over(region, region.crest, `{region.id} crest sits over its region`)
-			end
 		end
 	end)
 

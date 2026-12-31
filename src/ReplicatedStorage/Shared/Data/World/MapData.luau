@@ -8,16 +8,18 @@
 	aspect ratio at every zoom level.
 
 	Contents
-	  houses          the great houses shown on the map: palette, sigil, words, label and crest spots
-	  regions         the nine regions: the ruling great house and the outline (one or more paths).
-	                  A house may rule several regions; a region can then carry its own palette,
-	                  title, label and crest (the Crownlands: House Baratheon's royal demesne)
+	  houses          the great houses of the drawing: seat, label spot, and the palettes the map
+	                  generator picks each sub-territory's shade from
+	  regions         the nine regions: the ruling great house and the outline (one or more paths)
 	  subTerritories  every region is split into 4-10 unnamed sub-territories, each with its own
 	                  outline, a shade (an index into its region's palette: the region's shadeColors,
-	                  else its house's) and the game province it selects when clicked. An optional
-	                  houseId overrides the region's house (and then its house's palette is used).
+	                  else its house's) and the game province it selects when clicked
 	  locations       castles, cities, ports and landmarks with an icon and a small label
 	  specialFeatures Beyond the Wall, the Wall, the Gift and the Stepstones: drawn, never owned
+
+	The colours on screen do not come from here: a realm is painted in its house's mapColor, and a
+	vassal joins its liege's realm (HouseDefinitions: mapColor, liege). The shade only varies the
+	Terrain mode's atlas colours.
 
 	A path is a flat list of coordinates { x1, y1, x2, y2, ... } describing a simple polygon.
 
@@ -25,20 +27,8 @@
 	the reference map by tools/mapgen/generate_map.py, which rewrites only that block.
 	Neighbouring outlines share their border points exactly, so there are no gaps or overlaps.
 
-	How to add a new great house
-	  1. Add an entry to `houses` with a unique id, its palette (primaryColor plus 4-6
-	     shadeColors), a sigil description, its words and the label and crest positions.
-	  2. Add its sigil art to SigilArt.luau under the same id (until then the crest shows the
-	     plain shield in the house's primary colour).
-	  3. Give it land: either a new entry in `regions` plus sub-territories with that regionId, or
-	     move existing ones by changing a region's houseId.
-	  4. Run the tests (tests/specs/k_map.spec.luau checks ids, colours and references).
-
-	How to add a minor house inside a great house's region (for example House Bolton in the North)
-	  1. Add the house to `houses` as above (its label and crest positions can be omitted with
-	     `minor = true`, which keeps the map uncluttered).
-	  2. Set `houseId = "bolton"` on the sub-territories it holds. Those sub-territories are then
-	     shaded from its palette and named after it in tooltips; the region keeps its great house.
+	How to add a house: give it a mapColor (and a liege, if it is a vassal) in HouseDefinitions.
+	Land follows whoever holds each province in the campaign, so nothing here needs to change.
 ]]
 
 export type Point = { x: number, y: number }
@@ -55,7 +45,6 @@ export type House = {
 	words: string,
 	minor: boolean?,
 	label: Point?,
-	crest: Point?,
 }
 
 export type Region = {
@@ -65,9 +54,7 @@ export type Region = {
 	paths: { Path },
 	-- Optional display of its own, for a house's second region:
 	shadeColors: { string }?, -- palette used instead of the house's
-	title: { string }?, -- two label lines, small then large (instead of none)
 	label: Point?,
-	crest: Point?, -- shows the ruling house's crest
 }
 
 export type SubTerritory = {
@@ -121,7 +108,6 @@ MapData.houses = {
 		sigil = "A grey direwolf's head on a white field",
 		words = "Winter Is Coming",
 		label = { x = 470, y = 375 },
-		crest = { x = 470, y = 268 },
 	},
 	{
 		id = "arryn",
@@ -133,7 +119,6 @@ MapData.houses = {
 		sigil = "A white crescent moon and falcon on a sky-blue field",
 		words = "As High as Honor",
 		label = { x = 760, y = 1040 },
-		crest = { x = 765, y = 905 },
 	},
 	{
 		id = "tully",
@@ -145,7 +130,6 @@ MapData.houses = {
 		sigil = "A silver leaping trout on a field divided blue and red",
 		words = "Family, Duty, Honor",
 		label = { x = 480, y = 1112 },
-		crest = { x = 505, y = 1003 },
 	},
 	{
 		id = "greyjoy",
@@ -157,7 +141,6 @@ MapData.houses = {
 		sigil = "A golden kraken on a black field",
 		words = "We Do Not Sow",
 		label = { x = 140, y = 1080 },
-		crest = { x = 150, y = 965 },
 	},
 	{
 		id = "lannister",
@@ -169,7 +152,6 @@ MapData.houses = {
 		sigil = "A golden lion rampant on a crimson field",
 		words = "Hear Me Roar!",
 		label = { x = 325, y = 1300 },
-		crest = { x = 295, y = 1190 },
 	},
 	{
 		id = "tyrell",
@@ -181,7 +163,6 @@ MapData.houses = {
 		sigil = "A golden rose on a green field",
 		words = "Growing Strong",
 		label = { x = 420, y = 1575 },
-		crest = { x = 380, y = 1460 },
 	},
 	{
 		id = "baratheon",
@@ -193,7 +174,6 @@ MapData.houses = {
 		sigil = "A crowned black stag on a golden field",
 		words = "Ours Is the Fury",
 		label = { x = 690, y = 1530 },
-		crest = { x = 700, y = 1420 },
 	},
 	{
 		id = "martell",
@@ -205,7 +185,6 @@ MapData.houses = {
 		sigil = "A red sun pierced by a golden spear on an orange field",
 		words = "Unbowed, Unbent, Unbroken",
 		label = { x = 600, y = 1828 },
-		crest = { x = 600, y = 1722 },
 	},
 } :: { House }
 
@@ -217,9 +196,7 @@ type RegionMeta = {
 	name: string,
 	houseId: string,
 	shadeColors: { string }?,
-	title: { string }?,
 	label: Point?,
-	crest: Point?,
 }
 local REGIONS: { RegionMeta } = {
 	{ id = "north", name = "The North", houseId = "stark" },
@@ -234,9 +211,7 @@ local REGIONS: { RegionMeta } = {
 		name = "The Crownlands",
 		houseId = "baratheon",
 		shadeColors = { "#E8BE52", "#D9A21B", "#B9850F", "#94680A", "#CC9433" },
-		title = { "HOUSE BARATHEON", "THE CROWN" },
 		label = { x = 700, y = 1235 },
-		crest = { x = 690, y = 1135 },
 	},
 	{ id = "dorne", name = "Dorne", houseId = "martell" },
 }
@@ -573,9 +548,7 @@ for _, meta in REGIONS do
 		houseId = meta.houseId,
 		paths = paths,
 		shadeColors = meta.shadeColors,
-		title = meta.title,
 		label = meta.label,
-		crest = meta.crest,
 	})
 end
 

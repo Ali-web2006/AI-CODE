@@ -137,6 +137,14 @@ return function(t)
 		expect.deepEqual(stored(backend, 1), old)
 	end)
 
+	t.test("save information says whether the running campaign writes to that save", function()
+		local backend = backendWithOldSave()
+		local host, controls = server(backend, 1, "lannister")
+		expect.equal(request(host, controls, 1, Commands.GetSaveInfo).data.claimed, false, "a new campaign")
+		expect.result(request(host, controls, 1, Commands.LoadCampaign), Codes.Ok)
+		expect.equal(request(host, controls, 1, Commands.GetSaveInfo).data.claimed, true, "after loading it")
+	end)
+
 	t.test("a confirmation replaces only the save the host was asked about", function()
 		-- An autosave asks nobody, so it leaves nothing to confirm.
 		local backend = backendWithOldSave()
@@ -312,14 +320,23 @@ return function(t)
 		expect.deepEqual(stored(inner, 1).summary.date, host.sim.state.clock.date)
 	end)
 
-	t.test("late joiners see that saving fails, and a new host is told why", function()
+	t.test("only the host is told that saving fails, and a new host is told why", function()
 		local backend = backendWithOldSave()
 		local host, controls = server(backend, 1, "lannister")
 		play(host, controls, 1)
 		autosave(host)
 		host:collectReplication(true)
+		expect.truthy(host:syncPayload(1).session.saveFailing, "the host sees the mark")
 		join(host, 2, "tyrell")
-		expect.truthy(host:syncPayload(2).session.saveFailing, "visible to a late joiner")
+		expect.falsy(host:syncPayload(2).session.saveFailing, "a guest does not")
+		host.sim:context().journal:markSession()
+		play(host, controls, 1)
+		autosave(host)
+		for _, message in host:collectReplication(true) do
+			for _, event in message.payload.events or {} do
+				expect.falsy(event.kind == "SaveFailed" and message.userId ~= 1, "a guest is not sent the failure")
+			end
+		end
 		-- User 2 has an old save of their own, and becomes host.
 		local theirs, theirControls = server(backend, 2, "tyrell")
 		expect.result(request(theirs, theirControls, 2, Commands.SaveCampaign), Codes.Ok)
@@ -328,6 +345,7 @@ return function(t)
 		play(host, controls, 2)
 		autosave(host)
 		expect.equal(#failureEvents(host), 1, "announced to the new host")
+		expect.truthy(host:syncPayload(2).session.saveFailing, "and marked for them")
 	end)
 
 	t.test("a load is not applied once the host who asked has left", function()

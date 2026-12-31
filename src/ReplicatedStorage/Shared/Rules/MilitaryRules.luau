@@ -185,6 +185,27 @@ function MilitaryRules.atSea(army: { locationId: string, route: { string }, legS
 	return definition ~= nil and definition.adjacent[army.route[1]] == "sea"
 end
 
+-- A house holds a province it owns and no other house occupies: levies are raised there, its ships
+-- sail for that house, and disbanded men can go home to it.
+function MilitaryRules.holds(province: { ownerHouseId: string, occupierHouseId: string? }, houseId: string): boolean
+	return province.ownerHouseId == houseId and (province.occupierHouseId == nil or province.occupierHouseId == houseId)
+end
+
+-- Men a disbanded army hands back at once: what the levy pool of the ground it stands on
+-- (groundOf) can take, if the house holds it and the army is not aboard ships.
+function MilitaryRules.returnedOnDisband(
+	army: { locationId: string, route: { string }, legStartDay: number? },
+	ground: { ownerHouseId: string, occupierHouseId: string?, levies: number }?,
+	leviesMax: number,
+	troops: number,
+	houseId: string
+): number
+	if ground == nil or MilitaryRules.atSea(army) or not MilitaryRules.holds(ground, houseId) then
+		return 0
+	end
+	return math.min(troops, math.max(0, leviesMax - ground.levies))
+end
+
 -- Total men in a unit map.
 function MilitaryRules.troops(units: Units): number
 	local total = 0

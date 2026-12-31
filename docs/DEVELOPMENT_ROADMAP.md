@@ -31,6 +31,10 @@ the world feel alive; it needs things to do that matter.
 The two-level political map you sent references for (solid realms zoomed out, named duchies
 zoomed in) is implemented on the current shapes; M3 redraws the shapes underneath it.
 
+Still owed to it when rebellions arrive (the war milestones): vassals are fixed in
+`HouseDefinitions.liege`, so a vassal in revolt cannot yet show as its own colour. `liege` then
+has to become campaign state.
+
 Map upgrade Parts B-D (settlements, terrain art, panels) are a visual track that can run beside M4
 onwards, **after M3** (decision D1). Decide the liege and title data shape before M5, so the AI is
 not built on "owner equals ruler of everything".

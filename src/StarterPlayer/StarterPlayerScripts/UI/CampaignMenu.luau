@@ -178,11 +178,7 @@ function CampaignMenu.mount(parent: Frame, ctx: UIContext.Context, getScale: () 
 				ctx.run(Commands.LeaveHouse, nil, "leave-house")
 			end,
 		})
-		if isHost then
-			Tooltip.setText(houseButton, "Back to the house list. The AI governs your house; the campaign carries on as it is.")
-		else
-			UI.setEnabled(houseButton, false, "Only the host can change house in a shared campaign.")
-		end
+		Tooltip.setText(houseButton, "Back to the house list. The AI governs your house; the campaign carries on as it is.")
 
 		if session.environment == "development" then
 			local devButton = UI.button({

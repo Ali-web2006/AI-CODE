@@ -12,7 +12,7 @@
 	Two kinds of zoom numbers. The zoom levels (Zoom) and the zooms of the first view and of a
 	flight to a province (Camera) count from the whole-map view instead: 2.3 means "zoomed in 2.3
 	times from the whole-map view". So the whole-map view is always the political map, on any
-	screen and with either FitMode. The other zooms (MaxZoom, and the crest and location zooms
+	screen and with either FitMode. The other zooms (MaxZoom, and the location zooms
 	under Political look) are about how big things are on screen, so they are in pixels per map
 	unit.
 
@@ -21,7 +21,7 @@
 	the frame still holds all the land and that every region still reads as its look.
 	  View              what the whole-map view frames, how it fills the screen, the zoom limits
 	  Zoom              the zoom levels: the great realms (one colour each) below BlendStart; the
-	                    blend zone, where they fade into their duchies; Atlas; Notable; Close
+	                    blend zone, where they give way to their duchies; Atlas; Notable; Close
 	  Camera            how quickly the mouse wheel, the + / - buttons and flights move the view,
 	                    and where they go
 	  Political look    sea, realm and duchy colours, borders, hover, labels, locations
@@ -91,10 +91,10 @@ MapConfig.Zoom = {
 	-- Every level is a multiple of the whole-map view's zoom: 1 = the whole map, 2 = twice as
 	-- close. (On the design layout, 1.25 is a zoom of 0.44 pixels per map unit.)
 	-- Below BlendStart each great realm is one solid colour with its name. From BlendStart to
-	-- BlendEnd the realm colours fade out over their duchies (the provinces).
+	-- BlendEnd the names fade, and at BorderSwitch the duchies (the provinces) replace the realms.
 	BlendStart = 1.25,
 	BlendEnd = 1.6,
-	-- How far the blend has run (0 to 1) when the realm names give way to duchy names and borders.
+	-- How far the blend has run (0 to 1) when the realm colours and names give way to the duchies'.
 	-- In the Terrain mode the black borders then become kingdom borders in the house colours.
 	BorderSwitch = 0.5,
 	-- From Atlas: fully zoomed in, with the major settlements (they come with Part C of the map
@@ -166,14 +166,31 @@ MapConfig.HaloTransparency = 0.1
 
 -- Realm names: their size is this share of the realm's size on screen (the square root of its
 -- area), clamped to [RealmTextMin, RealmTextMax] pixels. Shown while the realms are one colour.
-MapConfig.RealmTextScale = 0.12
-MapConfig.RealmTextMin = 12
-MapConfig.RealmTextMax = 40
+MapConfig.RealmTextScale = 0.18
+MapConfig.RealmTextMin = 15
+MapConfig.RealmTextMax = 48
+-- The name sits on the realm's largest piece of land if that is at least this share of it.
+MapConfig.RealmNameOnLargestShare = 0.6
+-- Regions named shorter on the map than in text.
+MapConfig.RealmNames = { vale = "The Vale" } :: { [string]: string }
 
 -- Duchy names: DuchyTextUnits map units high, clamped to [DuchyTextMin, DuchyTextMax] pixels.
 MapConfig.DuchyTextUnits = 22
 MapConfig.DuchyTextMin = 10
-MapConfig.DuchyTextMax = 17
+MapConfig.DuchyTextMax = 15
+-- A holding icon this close (map units) to a duchy's middle takes the duchy name above itself.
+MapConfig.DuchyTextClearance = 60
+-- Duchy names moved sideways (map units, + is east) where two would run into each other.
+MapConfig.DuchyNameShift = {
+	harrenhal = -65,
+	duskendale = 20,
+	bloody_gate = -35,
+	the_eyrie = 25,
+	horn_hill = -30,
+	kingsgrave = 25,
+	the_greenblood = -30,
+	sunspear = 20,
+} :: { [string]: number }
 
 -- Special feature labels (The Wall, The Gift, Beyond the Wall).
 MapConfig.FeatureTextUnits = 30
@@ -182,7 +199,7 @@ MapConfig.FeatureTextMax = 18
 
 -- Locations: icons appear from LocationIconZoom, their small labels from LocationLabelZoom.
 MapConfig.LocationIconZoom = 0.45
-MapConfig.LocationLabelZoom = 1.6
+MapConfig.LocationLabelZoom = 0.75
 MapConfig.IconSize = 14
 MapConfig.LocationTextSize = 12
 
@@ -330,7 +347,7 @@ MapConfig.TerrainLegendExtras = {
 -- Atlas look ---------------------------------------------------------------------------------------
 
 MapConfig.Atlas = {
-	-- The sea of the atlas look (the political map keeps its dark ocean).
+	-- The sea of the atlas look (everywhere else the sea is MapConfig.Sea).
 	Sea = hex("#A8C3BE"),
 	-- Kingdom borders: every region's outline in its ruling house's colour, darkened toward ink
 	-- by `darken` (0 = the pure house colour) so it reads on the pale land.
