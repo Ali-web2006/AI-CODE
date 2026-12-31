@@ -898,16 +898,35 @@ local leviesBefore = store:house("stark").military.levies
 click(findByText("Disband…", "TextButton"))
 local confirmDisband = findByText("Confirm disband", "TextButton")
 check(confirmDisband ~= nil and store:army("army_1") ~= nil, "Disband asks for confirmation first")
+-- The prompt says how many come back at once, and the server does exactly that.
+local prompt = findContaining("Disband the Army of Winterfell?")
+local function count(pattern: string): number?
+	local digits = prompt and string.match(prompt.Text, pattern)
+	return if digits then tonumber((string.gsub(digits, ",", ""))) else nil
+end
+local promised = count("All ([%d,]+) men return") or count("%? ([%d,]+) men return to your levies now")
+	or (prompt and string.find(prompt.Text, "Nobody returns at once", 1, true) and 0) or -1
 click(confirmDisband)
 check(store:army("army_1") == nil, "the army is disbanded")
 check(mapRoot:FindFirstChild("Army_army_1", true) == nil and mapRoot:FindFirstChild("Route_army_1", true) == nil, "its token and route are gone")
-check(store:house("stark").military.levies > leviesBefore and store:house("stark").military.raised == 0, "its men refilled the levy pools")
+check(store:house("stark").military.levies - leviesBefore == promised and store:house("stark").military.raised == 0, `the men the prompt promised came back to the levies ({promised})`)
 check(findContaining("No armies in the field") ~= nil, "the Military tab shows no armies")
 
 -- An army on the march when the campaign is saved (its token must come back on load).
 clock.now += 3
 click(guiRoot():FindFirstChild("Province_white_harbor", true))
 local whiteHarborLevies = store:province("white_harbor").levies
+-- A house in debt cannot raise men, and the buttons say so before the server has to.
+local function setTreasury(value: number)
+	host.sim.state.houses.stark.treasury = value
+	host.sim.journal:markHouse("stark")
+	pump()
+end
+local treasuryBefore = host.sim.state.houses.stark.treasury
+setTreasury(-5)
+check(findByText(`Raise levies here ({EventText.troops(whiteHarborLevies)} men)`, "TextButton"):GetAttribute("Enabled") == false
+	and findByText("Call all levies here", "TextButton"):GetAttribute("Enabled") == false, "in debt, neither raise button can be pressed")
+setTreasury(treasuryBefore)
 click(findByText(`Raise levies here ({EventText.troops(whiteHarborLevies)} men)`, "TextButton"))
 check(store:army("army_3") ~= nil, "a second army is raised at White Harbor")
 click(mapRoot:FindFirstChild("Army_army_3", true))

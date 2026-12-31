@@ -87,8 +87,10 @@ Consequences:
   first levels on rich farmland pay back within about three years, and late levels on poor
   mountains never do.
 * The province panel shows the exact gain and payback period before you buy.
-* A treasury can go negative only through upkeep (debt). A negative treasury triggers a crisis
-  event, and nothing can be bought until it recovers.
+* A treasury can go negative only through upkeep (debt). While it is negative nothing can be
+  bought and no levies can be raised; in a month that also ends with expenses above income, the
+  unpaid armies lose 10% of their men and 15 morale (an army left under 50 men breaks up). The
+  first fall into debt raises a crisis event.
 * Occupied provinces produce nothing for their owner. This is the hook for war (Phase 2, battles
   and sieges).
 
@@ -158,10 +160,14 @@ Garrison maximum  = holding garrison base + holding garrison per development × 
 Ships             = round((terrain ships + holding ships per development) × development × region naval)
 Monthly refill    = ceil(8% of the levy maximum) levies and ceil(15% of the garrison maximum)
                     garrison troops, never above the maximum; occupied provinces do not refill
+Manpower          = a house's levies at home plus the men in its armies never grow past the sum
+                    of its levy maximums; when there is less room than the pools ask for, the
+                    room is shared between them
 ```
 
 A house's fleet is the sum of the ships of the provinces it holds (owned and not occupied). Every
-pool starts full. Raising empties a province's levy pool; it takes about a year to refill.
+pool starts full. Raising empties a province's levy pool, and it cannot refill while those men
+serve: only men lost or sent home make room, at 8% of a pool a month.
 
 **Buildings hook.** Both maximums also take pool modifiers from the province's state
 (`MilitaryRules.poolModifiers`): a levy multiplier, and a garrison multiplier plus flat garrison
@@ -282,15 +288,17 @@ and Greyjoy ×1.06, Stark and Lannister ×1.05, Tully and the minor houses ×1.0
   A province that cannot reach the rally (an island without enough ships) keeps its levies.
 * **Commanders:** the best available adult (16 or older) of the house who leads no other army:
   highest martial, then the ruler, then by id. Children never lead; with nobody left an army is
-  leaderless. Eddard Stark (martial 13) leads the first northern army, Benjen (11) the second.
+  leaderless until someone is free at the start of a month. Eddard Stark (martial 13) leads the first northern army, Benjen (11) the second.
 * **Split** an idle army of at least 200 men: every unit is halved (the odd man stays), each half
   keeps at least 100 men, morale and supply are copied, and the new half gets the next best
   commander.
 * **Merge** two idle armies in the same province: units are added, morale and supply become
   head-count-weighted averages, and the commander with the higher martial keeps command.
-* **Disband:** the men return to the levy pools of the house's held provinces, shared by each
-  pool's shortfall and never above its maximum. Men the pools cannot take back are lost. Nothing
-  is refunded.
+* **Disband:** men return at once only to the province the army stands in, if the house holds it,
+  up to that pool's maximum; nobody returns at once from foreign land or from ships. The others
+  no longer count as under arms, which makes room for the monthly refill. Nothing is refunded.
+* **Where a marching army is:** in the province it left until halfway along the leg, then in the
+  one ahead. Supply and disbanding go by this.
 * **Upkeep:** the Winterfell levy costs 18.06 gold a month; Stark's whole levy about 56, against
   a net income of 17.9. Raising everything bankrupts a house within months, so armies are raised
   for a purpose and sent home afterwards. Upkeep is paid for the days an army is in the field:

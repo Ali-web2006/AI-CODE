@@ -1,5 +1,5 @@
 --!strict
--- DisbandArmy: send an army home; its men refill the levy pools (no gold is refunded).
+-- DisbandArmy: send an army home (see Military.applyDisbandArmy; no gold is refunded).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local EventText = require(ReplicatedStorage.Shared.Text.EventText)
@@ -24,8 +24,7 @@ local command: CommandTypes.CommandDefinition = {
 		end
 		local result = data :: { [string]: any }
 		local name = MilitaryRules.armyName(result :: any)
-		return `The {name} disbanded: {EventText.troops(result.returned)} of {EventText.troops(result.troops)} men returned to the levies.`,
-			result
+		return `The {name} disbanded: {EventText.menReturned(result.returned, result.troops)}`, result
 	end,
 }
 

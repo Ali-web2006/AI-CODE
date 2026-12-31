@@ -51,16 +51,14 @@ local function men(count: number): string
 	return Format.troops(count)
 end
 
--- Men a disbanded army could hand back: the shortfall of the levy pools the house holds.
-local function levyRoom(store: any, house: View, houseId: string): number
-	local room = 0
-	for _, provinceId in house.provinceIds do
-		local view = store:province(provinceId)
-		if view and (view.occupierHouseId == nil or view.occupierHouseId == houseId) then
-			room += math.max(0, (view.leviesMax or 0) - (view.levies or 0))
-		end
+-- Men a disbanded army hands back at once: what the pool of the province it stands in can take,
+-- as Military.applyDisbandArmy does. The monthly refill makes up for the others.
+local function returnedNow(store: any, army: View, houseId: string): number
+	local ground = store:province(MilitaryRules.groundOf(army :: any, ArmyInfo.today(store) or 0))
+	if MilitaryRules.atSea(army :: any) or not ground or ground.ownerHouseId ~= houseId or (ground.occupierHouseId ~= nil and ground.occupierHouseId ~= houseId) then
+		return 0
 	end
-	return room
+	return math.min(army.troops, math.max(0, (ground.leviesMax or 0) - (ground.levies or 0)))
 end
 
 local function unitTooltip(unitId: string, count: number, total: number): string
@@ -95,6 +93,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 
 	local visible = false
 	local confirmDisband: string? = nil -- the army whose Disband button awaits confirmation
+	local promised = 0 -- the men the Disband button and its prompt say come back at once
 	local liveOrders: { { label: TextLabel, armyId: string } } = {}
 	local lastToday: number? = nil
 	-- Army id -> ArmyInfo.structuralKey of every army shown in the last render.
@@ -174,7 +173,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		local raised = UI.statRow(`In armies ({military.armies or 0} of {config.MaxArmiesPerHouse})`, men(military.raised or 0), 2, stats)
 		Tooltip.setText(raised, `Raised men. A house can keep at most {config.MaxArmiesPerHouse} armies.`)
 		local levies = UI.statRow("Levies at home", `{men(military.levies or 0)} / {men(military.leviesMax or 0)}`, 3, stats)
-		Tooltip.setText(levies, `Men who can be raised. Each province's pool refills by {math.floor(config.LevyReplenishPerMonth * 100 + 0.5)}% of its maximum every month. Raise them from a province you hold (Map tab).`)
+		Tooltip.setText(levies, `Men who can be raised. Each province's pool refills by up to {math.floor(config.LevyReplenishPerMonth * 100 + 0.5)}% of its maximum every month; men in your armies still count against it. Raise them from a province you hold (Map tab).`)
 		local garrisons = UI.statRow("Garrisons", `{men(military.garrisons or 0)} / {men(military.garrisonsMax or 0)}`, 4, stats)
 		Tooltip.setText(garrisons, `Garrisons hold the walls of each province and never march. They refill by {math.floor(config.GarrisonReplenishPerMonth * 100 + 0.5)}% of their maximum every month.`)
 		local inUse = military.shipsInUse or 0
@@ -182,7 +181,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		Tooltip.setText(ships, `Ships come from coasts, islands and ports. An army sails only when your fleet can carry all of it: one ship per {config.ShipCapacity} men.`)
 		local upkeep = house.budget and house.budget.armyUpkeep or 0
 		local upkeepRow = UI.statRow("Army upkeep", `-{Format.gold(upkeep)} gold/month`, 6, stats, if upkeep > 0 then Colors.Negative else Colors.Ink)
-		Tooltip.setText(upkeepRow, `Every 1,000 men cost {Format.gold(config.UpkeepPerThousandPerMonth)} gold a month, times their unit's upkeep; paid with the monthly accounts.`)
+		Tooltip.setText(upkeepRow, `Every 1,000 men cost {Format.gold(config.UpkeepPerThousandPerMonth)} gold a month, times their unit's upkeep; paid with the monthly accounts. While your treasury is in debt no more men can be raised, and each month you also spend more than you earn, armies lose men and morale.`)
 	end
 
 	-- Armies list ----------------------------------------------------------------------------------
@@ -353,19 +352,23 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 				render()
 			end,
 		})
-		local room = levyRoom(store, house, myHouseId)
-		local returned = math.min(army.troops, room)
+		local returned = returnedNow(store, army, myHouseId)
+		local rest = army.troops - returned
+		local fate = if rest == 0
+			then `All {men(returned)} men return to your levies.`
+			elseif returned == 0 then "Nobody returns at once. Your levies refill over the coming months, as far as your provinces can muster."
+			else `{men(returned)} men return to your levies now; the other {men(rest)} leave your service, and your levies refill over the coming months.`
+		promised = returned
 		if ctx.isBusy(disbandKey) then
 			UI.setEnabled(disband, false, BUSY)
 		elseif confirming then
 			Tooltip.setText(disband, "Keep the army under arms.")
 		else
-			Tooltip.setText(disband, `Send the men home: {men(returned)} of {men(army.troops)} fit back into your levy pools. Nothing is refunded.`)
+			Tooltip.setText(disband, `Send the men home. {fate} Nothing is refunded.`)
 		end
 		if confirming then
-			local lost = army.troops - returned
 			UI.label({
-				text = `Disband the {name}? {men(returned)} men return to your levy pools{if lost > 0 then `; {men(lost)} more than the pools can hold are lost` else ""}. Nothing is refunded.`,
+				text = `Disband the {name}? {fate} Nothing is refunded.`,
 				wrap = true,
 				size = Theme.TextSize.Small,
 				color = Colors.Negative,
@@ -640,6 +643,11 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 				if commanderId and changes.characters[commanderId] then
 					relevant = true
 				end
+			end
+			-- A march past halfway changes who would come back: keep the Disband words truthful.
+			if not relevant and changes.clock and selectedId and myHouseId then
+				local army = store:army(selectedId)
+				relevant = army ~= nil and army.houseId == myHouseId and returnedNow(store, army, myHouseId) ~= promised
 			end
 			if relevant then
 				render()

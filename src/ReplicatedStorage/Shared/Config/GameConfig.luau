@@ -198,6 +198,11 @@ GameConfig.Persistence = {
 	                      * development * region.naval), summed over a house's unoccupied provinces
 	Monthly refill      = ceil(maximum * LevyReplenishPerMonth) levies (GarrisonReplenishPerMonth for
 	                      garrisons), never above the maximum
+	Men under arms still count: a house's levies at home plus the men in its armies never grow
+	past the sum of its levy maximums.
+	Debt                = while the treasury is below zero no new levies can be raised; in a month
+	                      that also ends with expenses above income, each army loses
+	                      UnpaidDesertion of its men and UnpaidMoraleLoss morale.
 	Raised levy units   = the levy split by the house composition (largest remainder, exact total)
 	Army upkeep (gold)  = sum over units (men / 1000 * unit.upkeep) * UpkeepPerThousandPerMonth a
 	                      month, accrued day by day and charged pro rata (days in the field / days
@@ -253,6 +258,9 @@ GameConfig.Military = {
 	MoraleLossStarving = 5,
 	-- Share of men lost per supply tick at zero supply.
 	AttritionStarving = 0.03,
+	-- Share of men and morale lost in a month the house is in debt and losing money.
+	UnpaidDesertion = 0.10,
+	UnpaidMoraleLoss = 15,
 }
 
 GameConfig.Debug = {

@@ -57,7 +57,8 @@ Known limitations (by design, deferred to later phases):
 * An army cannot detach units by type; Split halves every unit.
 * Gold accumulates in long all-AI campaigns because the AI does not raise armies and there are no
   buildings to spend it on (Phases 4 and 5).
-* Debt has no consequence beyond blocking purchases (Phase 5).
+* Debt stops new levies and makes unpaid armies desert (M2); loans and other consequences are
+  Phase 5.
 * Houses are independent actors. There are no lieges, vassals, titles or claims (Phase 7).
 * Characters do not age into events, marry, die or inherit (Phase 6). Ages are displayed and
   computed.

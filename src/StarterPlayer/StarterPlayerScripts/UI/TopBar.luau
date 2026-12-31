@@ -210,7 +210,7 @@ function TopBar.mount(parent: Frame, ctx: UIContext.Context, onCampaignMenu: (an
 			`  Garrisons: <b>{Format.troops(military.garrisons)}</b> of {Format.troops(military.garrisonsMax)}`,
 			`  Ships: <b>{military.ships}</b>{if inUse > 0 then ` ({inUse} at sea)` else ""}`,
 			`  Army upkeep: <b>-{Format.gold(house.budget.armyUpkeep or 0)}</b> gold per month`,
-			`Levies refill by {math.floor(GameConfig.Military.LevyReplenishPerMonth * 100 + 0.5)}% of their maximum each month. Click for the Military tab.`,
+			`Levies refill by up to {math.floor(GameConfig.Military.LevyReplenishPerMonth * 100 + 0.5)}% of their maximum each month; men in armies still count against it. Click for the Military tab.`,
 		}
 		return table.concat(lines, "\n")
 	end)

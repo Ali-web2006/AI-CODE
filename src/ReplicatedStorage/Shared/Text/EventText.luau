@@ -55,6 +55,18 @@ local function plural(count: number, singular: string, pluralForm: string): stri
 	return if count == 1 then `{count} {singular}` else `{count} {pluralForm}`
 end
 
+-- Why neither the server nor the interface lets a house in debt raise men.
+EventText.debtBlocksRaising = "Your treasury is in debt: no one will march for a lord who cannot pay."
+
+-- What became of a disbanded army's men (the end of the command's reply and of the chronicle line).
+function EventText.menReturned(returned: number, troops: number): string
+	local text = `{EventText.troops(returned)} of {EventText.troops(troops)} men returned to the levies`
+	if returned < troops then
+		text ..= " at once; your levies refill over the coming months"
+	end
+	return text .. "."
+end
+
 function EventText.format(event: { [string]: any }, viewerHouseId: string?): (string, string)
 	local data = event.data or {}
 	local kind = event.kind
@@ -105,8 +117,9 @@ function EventText.format(event: { [string]: any }, viewerHouseId: string?): (st
 	elseif kind == "ArmiesMerged" then
 		return `Armies joined the {armyName(data)}: {EventText.troops(data.troops)} men now march together.`, "quiet"
 	elseif kind == "ArmyDisbanded" then
-		return `The {armyName(data)} was disbanded: {EventText.troops(data.returned)} of {EventText.troops(data.troops)} men returned to the levies.`,
-			"quiet"
+		return `The {armyName(data)} was disbanded: {EventText.menReturned(data.returned, data.troops)}`, "quiet"
+	elseif kind == "ArmyUnpaid" then
+		return `Your treasury is in debt: {EventText.troops(data.troops)} unpaid men have deserted your armies.`, "bad"
 	elseif kind == "ArmyStarving" then
 		return `The {armyName(data)} has run out of supplies in {provinceName(data.provinceId)}. Men are dying.`, "bad"
 	elseif kind == "ArmyDesertion" then

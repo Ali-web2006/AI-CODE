@@ -30,7 +30,9 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
   roads, rivers, passes and sea lanes, taking days that depend on distance, terrain, connection
   and the pace of their men (swift units such as Dornish spearmen and Reach cavalry quicken a
   host). Armies can be stopped, split, merged and disbanded; they cost upkeep for every day in the
-  field, live off their own land and starve abroad. Levies refill monthly. Levy and garrison
+  field, live off their own land and starve abroad. Levies refill monthly, but men in armies still
+  count against what the realm can muster; a house in debt cannot raise more, and its unpaid
+  armies desert; only men disbanded in their own province return at once. Levy and garrison
   maximums already take modifiers from a buildings hook, which the buildings phase will fill.
 * **AI rulers:** they develop their lands and court each other through the same validated
   commands players use.

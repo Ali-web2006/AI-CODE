@@ -22,7 +22,7 @@
 	owning house; a supply tick that changes only supply, morale or the starving flag marks the
 	army alone, so house panels do not redraw every few days.
 
-	Gold is never touched here. Each day every army adds its monthly upkeep to
+	Gold is never touched here (debt has its own effect: see processMonth). Each day every army adds its monthly upkeep to
 	house.armyUpkeepAccrued; Economy charges the accrued sum pro rata in the monthly ledger, so an
 	army pays for exactly the days it was in the field. Disbanding refunds nothing.
 ]]
@@ -110,11 +110,7 @@ end
 
 -- In transit on a sea leg: the army is aboard ships.
 function Military.atSea(army: ArmyState): boolean
-	if army.legStartDay == nil or #army.route == 0 then
-		return false
-	end
-	local definition = Content.provinces[army.locationId]
-	return definition ~= nil and definition.adjacent[army.route[1]] == "sea"
+	return MilitaryRules.atSea(army)
 end
 
 -- Ships --------------------------------------------------------------------------------------
@@ -248,6 +244,41 @@ local function removeArmy(sim: SimContext, army: ArmyState)
 	sim.journal:markHouse(army.houseId)
 end
 
+-- The unit map left after `lost` men, taken from the units by head count.
+local function withoutMen(units: { [string]: number }, lost: number): { [string]: number }
+	local left = table.clone(units)
+	for unitId, count in MilitaryRules.splitMen(lost, units) do
+		local rest = left[unitId] - count
+		left[unitId] = if rest > 0 then rest else nil
+	end
+	return left
+end
+
+-- Removes an army too small to hold together (below half of MinArmySize). Returns true if it did.
+local function breakUp(sim: SimContext, army: ArmyState, groundId: string): boolean
+	local remaining = MilitaryRules.troops(army.units)
+	if remaining >= sim.config.Military.MinArmySize / 2 then
+		return false
+	end
+	removeArmy(sim, army)
+	SimContext.emitEvent(sim, "ArmyDesertion", "high", { army.houseId }, {
+		houseId = army.houseId,
+		armyId = army.id,
+		originId = army.originId,
+		provinceId = groundId,
+		troops = remaining,
+	})
+	return true
+end
+
+-- A house that cannot pay may not call men to arms.
+local function debtCheck(sim: SimContext, houseId: string): MilitaryCheck?
+	if sim.state.houses[houseId].treasury < 0 then
+		return reject(Codes.InsufficientFunds, EventText.debtBlocksRaising)
+	end
+	return nil
+end
+
 --[[
 	Starts the next leg of an army that has a route but no leg running (just raised, just arrived,
 	or waiting for ships) on `dayNumber`. Land legs always start; a sea leg starts only when the
@@ -336,6 +367,10 @@ function Military.checkRaiseArmy(sim: SimContext, houseId: string, provinceId: s
 	if not Military.holdsProvince(province, houseId) then
 		return reject(Codes.NotOwner, `{definition.name} is occupied; its levies cannot be raised.`)
 	end
+	local debt = debtCheck(sim, houseId)
+	if debt then
+		return debt
+	end
 	local config = sim.config.Military
 	if province.levies < config.MinArmySize then
 		return reject(
@@ -397,6 +432,11 @@ function Military.checkRaiseAllLevies(sim: SimContext, houseId: string, rallyPro
 	end
 	if not Military.holdsProvince(rally, houseId) then
 		return reject(Codes.NotOwner, `{definition.name} is occupied; your levies cannot gather there.`)
+	end
+
+	local debt = debtCheck(sim, houseId)
+	if debt then
+		return debt
 	end
 
 	local config = sim.config.Military
@@ -763,9 +803,10 @@ function Military.checkDisbandArmy(sim: SimContext, houseId: string, armyId: str
 end
 
 --[[
-	Sends an army home. Its men refill the levy pools of the house's held provinces, shared by each
-	pool's shortfall (largest remainder, never above the maximum); men beyond what the pools can take
-	are lost. No gold is refunded.
+	Sends an army home. Men return to the levies at once only to the province the army stands in
+	(MilitaryRules.groundOf), if the house holds it, up to that pool's maximum: they do not cross the
+	realm in an instant. The rest are not lost for good, since they no longer count as under arms and
+	the monthly refill brings them back. No gold is refunded.
 ]]
 function Military.applyDisbandArmy(sim: SimContext, houseId: string, armyId: string): (boolean, MilitaryCheck | { [string]: any })
 	local check = Military.checkDisbandArmy(sim, houseId, armyId)
@@ -773,30 +814,17 @@ function Military.applyDisbandArmy(sim: SimContext, houseId: string, armyId: str
 		return false, check
 	end
 	local state = sim.state
-	local config = sim.config.Military
 	local army = state.armies[armyId]
 	local troops = MilitaryRules.troops(army.units)
-	local deficits: { [string]: number } = {}
-	local capacity = 0
-	for _, province in CampaignState.ownedProvinces(state, houseId) do
-		if Military.holdsProvince(province, houseId) then
-			local deficit = MilitaryRules.provinceLevyMax(province, config) - province.levies
-			if deficit > 0 then
-				deficits[province.id] = deficit
-				capacity += deficit
-			end
-		end
-	end
-	local shares = if troops >= capacity then deficits else MilitaryRules.splitMen(troops, deficits)
-
+	local groundId = MilitaryRules.groundOf(army, CampaignState.todayNumber(state))
+	local ground = state.provinces[groundId]
 	local returned = 0
-	for _, provinceId in TableUtil.sortedKeys(shares) do
-		local added = math.min(shares[provinceId], deficits[provinceId])
-		if added > 0 then
-			state.provinces[provinceId].levies += added
-			returned += added
-			sim.journal:markProvince(provinceId)
-		end
+	if ground and not Military.atSea(army) and Military.holdsProvince(ground, houseId) then
+		returned = math.min(troops, math.max(0, MilitaryRules.provinceLevyMax(ground, sim.config.Military) - ground.levies))
+	end
+	if returned > 0 then
+		ground.levies += returned
+		sim.journal:markProvince(groundId)
 	end
 	removeArmy(sim, army)
 	SimContext.emitEvent(sim, "ArmyDisbanded", "low", { houseId }, {
@@ -859,8 +887,7 @@ local function advanceArmy(sim: SimContext, army: ArmyState, dayNumber: number)
 end
 
 --[[
-	Supply, morale and attrition for one army. Its ground is the leg's destination while marching,
-	else its location. At sea nothing changes. On ground its house controls it resupplies and
+	Supply, morale and attrition for one army, on the ground it has reached (MilitaryRules.groundOf). At sea nothing changes. On ground its house controls it resupplies and
 	recovers morale; elsewhere it forages and loses supply, and at zero supply it starves: it loses
 	ceil(men * AttritionStarving) men (spread over its units by head count) and MoraleLossStarving
 	morale. An army reduced below half of MinArmySize deserts entirely.
@@ -870,7 +897,7 @@ local function supplyTick(sim: SimContext, army: ArmyState)
 		return
 	end
 	local config = sim.config.Military
-	local groundId = if Military.inTransit(army) then army.route[1] else army.locationId
+	local groundId = MilitaryRules.groundOf(army, CampaignState.todayNumber(sim.state))
 	local ground = sim.state.provinces[groundId]
 	local supply, morale = army.supply, army.morale
 	local units = army.units
@@ -883,27 +910,16 @@ local function supplyTick(sim: SimContext, army: ArmyState)
 		if supply == 0 then
 			local lost = ceilWhole(MilitaryRules.troops(units) * config.AttritionStarving)
 			if lost > 0 then
-				units = table.clone(units)
-				for unitId, count in MilitaryRules.splitMen(lost, army.units) do
-					local left = units[unitId] - count
-					units[unitId] = if left > 0 then left else nil
-				end
+				units = withoutMen(units, lost)
 			end
 			morale = math.max(0, morale - config.MoraleLossStarving)
 		end
 	end
 	local starving = supply == 0
-	local remaining = MilitaryRules.troops(units)
 
-	if remaining < config.MinArmySize / 2 then
-		removeArmy(sim, army)
-		SimContext.emitEvent(sim, "ArmyDesertion", "high", { army.houseId }, {
-			houseId = army.houseId,
-			armyId = army.id,
-			originId = army.originId,
-			provinceId = groundId,
-			troops = remaining,
-		})
+	if MilitaryRules.troops(units) < config.MinArmySize / 2 then
+		army.units = units
+		breakUp(sim, army, groundId)
 		return
 	end
 	local startedStarving = starving and not army.starving
@@ -964,14 +980,13 @@ end
 
 -- Monthly processing -----------------------------------------------------------------------------
 
---[[
-	Monthly system: every unoccupied province refills ceil(maximum * LevyReplenishPerMonth) levies
-	and ceil(maximum * GarrisonReplenishPerMonth) garrison troops, never above the maximum. Every
-	pool is also clamped to its maximum, which a lower development would reduce.
-]]
-function Military.processMonth(sim: SimContext, _monthIndex: number)
+-- Levies and garrisons refill. A house's levies at home and men in armies never grow past the sum
+-- of its levy maximums: when there is less room than the pools ask for, the room is shared.
+local function refillPools(sim: SimContext)
 	local state = sim.state
 	local config = sim.config.Military
+	local asks: { [string]: { [string]: number } } = {} -- house -> province -> levies it would take
+	local room: { [string]: number } = {} -- house -> levy maximums less the men at home
 	for _, provinceId in Content.provinceIds do
 		local province = state.provinces[provinceId]
 		if province then
@@ -979,15 +994,83 @@ function Military.processMonth(sim: SimContext, _monthIndex: number)
 			local garrisonMax = MilitaryRules.provinceGarrisonMax(province, config)
 			local levies = math.min(province.levies, leviesMax)
 			local garrison = math.min(province.garrisonTroops, garrisonMax)
-			if Military.holdsProvince(province, province.ownerHouseId) then
-				levies = math.min(leviesMax, levies + ceilWhole(leviesMax * config.LevyReplenishPerMonth))
+			local houseId = province.ownerHouseId
+			if Military.holdsProvince(province, houseId) then
 				garrison = math.min(garrisonMax, garrison + ceilWhole(garrisonMax * config.GarrisonReplenishPerMonth))
+				room[houseId] = (room[houseId] or 0) + leviesMax - levies
+				local ask = math.min(leviesMax - levies, ceilWhole(leviesMax * config.LevyReplenishPerMonth))
+				if ask > 0 then
+					asks[houseId] = asks[houseId] or {}
+					asks[houseId][provinceId] = ask
+				end
 			end
 			if levies ~= province.levies or garrison ~= province.garrisonTroops then
 				province.levies = levies
 				province.garrisonTroops = garrison
 				sim.journal:markProvince(provinceId)
-				sim.journal:markHouse(province.ownerHouseId)
+				sim.journal:markHouse(houseId)
+			end
+		end
+	end
+
+	for _, houseId in TableUtil.sortedKeys(asks) do
+		local free = room[houseId]
+		for _, army in CampaignState.armiesOf(state, houseId) do
+			free -= MilitaryRules.troops(army.units)
+		end
+		local wanted = 0
+		for _, ask in asks[houseId] do
+			wanted += ask
+		end
+		local grants = if wanted <= free then asks[houseId] else MilitaryRules.splitMen(math.max(0, free), asks[houseId])
+		for _, provinceId in TableUtil.sortedKeys(grants) do
+			state.provinces[provinceId].levies += grants[provinceId]
+			sim.journal:markProvince(provinceId)
+			sim.journal:markHouse(houseId)
+		end
+	end
+end
+
+-- Armies of a house whose treasury is in debt lose men and morale.
+local function desertUnpaid(sim: SimContext, houseId: string)
+	local config = sim.config.Military
+	local deserted = 0
+	for _, army in CampaignState.armiesOf(sim.state, houseId) do
+		local lost = ceilWhole(MilitaryRules.troops(army.units) * config.UnpaidDesertion)
+		army.units = withoutMen(army.units, lost)
+		army.morale = math.max(0, army.morale - config.UnpaidMoraleLoss)
+		deserted += lost
+		if not breakUp(sim, army, MilitaryRules.groundOf(army, CampaignState.todayNumber(sim.state))) then
+			markArmy(sim, army)
+		end
+	end
+	if deserted > 0 then
+		SimContext.emitEvent(sim, "ArmyUnpaid", "high", { houseId }, { houseId = houseId, troops = deserted })
+	end
+end
+
+--[[
+	Monthly system, after the accounts are settled: pools refill; a house that is in debt and lost
+	money this month cannot pay its men, and some desert; and leaderless armies are given any
+	commander who is free.
+]]
+function Military.processMonth(sim: SimContext, _monthIndex: number)
+	local state = sim.state
+	refillPools(sim)
+	for _, houseId in CampaignState.activeHouseIds(state) do
+		local house = state.houses[houseId]
+		local month = house.ledger[#house.ledger]
+		-- A house in debt whose income still covers its wages is paying them.
+		if house.treasury < 0 and month and month.net < 0 then
+			desertUnpaid(sim, houseId)
+		end
+	end
+	for _, armyId in TableUtil.sortedKeys(state.armies) do
+		local army = state.armies[armyId]
+		if army.commanderId == nil then
+			army.commanderId = Military.bestCommander(sim, army.houseId)
+			if army.commanderId ~= nil then
+				markArmy(sim, army)
 			end
 		end
 	end

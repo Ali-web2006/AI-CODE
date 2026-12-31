@@ -938,21 +938,19 @@ return function(t)
 		expectRejected(capped, STARK, Commands.SplitArmy, { armyId = "army_1" }, Codes.LimitReached, "split beyond the army limit")
 	end)
 
-	t.test("disbanding returns men to the levy pools, never above the maximum, without gold", function()
+	t.test("disbanding returns men to the pool of the province they stand in, without gold", function()
 		local sim = quietSim()
 		local treasury = sim.state.houses.stark.treasury
-		local harbourLevies = sim.state.provinces.white_harbor.levies
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "white_harbor" })
 		submitOk(sim, STARK, Commands.SplitArmy, { armyId = "army_1" })
 
-		-- 5,400 men for pools short of 10,800 and of White Harbor's levy: shared by shortfall.
-		local shares = MilitaryRules.splitMen(5400, { winterfell = 10800, white_harbor = harbourLevies })
+		-- army_3 is half of the Winterfell levy and stands at Winterfell: it all fits back there.
 		local result = submitOk(sim, STARK, Commands.DisbandArmy, { armyId = "army_3" })
 		expect.deepEqual(result.data, { armyId = "army_3", originId = "winterfell", troops = 5400, returned = 5400 })
 		expect.equal(result.message, "The Army of Winterfell disbanded: 5,400 of 5,400 men returned to the levies.")
-		expect.equal(sim.state.provinces.winterfell.levies, shares.winterfell)
-		expect.equal(sim.state.provinces.white_harbor.levies, shares.white_harbor)
+		expect.equal(sim.state.provinces.winterfell.levies, 5400)
+		expect.equal(sim.state.provinces.white_harbor.levies, 0, "nobody is sent to another province")
 		expect.equal(sim.state.armies.army_3, nil)
 		expect.truthy(sim.journal.changes.removedArmies.army_3 and sim.journal.changes.provinces.winterfell, "replicated")
 		local disbanded = eventsOf(sim.journal.changes.events, "ArmyDisbanded")
@@ -967,15 +965,12 @@ return function(t)
 		end
 		expect.equal(sim.state.houses.stark.treasury, treasury, "no gold changed hands")
 
-		-- Men the pools cannot take back are lost: a month after raising, Winterfell has refilled.
+		-- A pool never takes more than its maximum (Winterfell's is set partly full by hand).
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
-		sim:advanceToNextMonth()
-		expect.equal(sim.state.provinces.winterfell.levies, 864)
-		local gold = sim.state.houses.stark.treasury
+		sim.state.provinces.winterfell.levies = 864
 		local late = submitOk(sim, STARK, Commands.DisbandArmy, { armyId = "army_4" })
 		expect.equal(late.data.returned, 10800 - 864, "only the shortfall returns")
 		expect.equal(sim.state.provinces.winterfell.levies, 10800)
-		expect.equal(sim.state.houses.stark.treasury, gold, "no refund")
 		expectRejected(sim, STARK, Commands.DisbandArmy, { armyId = "army_4" }, Codes.NotFound, "already disbanded")
 		expectValid(sim)
 	end)
@@ -1041,8 +1036,8 @@ return function(t)
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "moat_cailin" })
 		local army = sim.state.armies.army_1
 		local morale = army.morale
-		-- The Twins are Frey land (plains: drain x1.0). On the march the destination is the ground.
-		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "the_twins" })
+		-- The Twins are Frey land (plains: drain x1.0); the army is placed there by hand.
+		army.locationId = "the_twins"
 		advanceToSupplyTick(sim)
 		expect.equal(army.supply, 60)
 		expect.equal(army.morale, morale, "no morale lost while supplied")
@@ -1074,17 +1069,14 @@ return function(t)
 		end
 		expect.equal(#eventsOf(sim.journal.changes.events, "ArmyStarving"), 0, "the event fires once")
 
-		-- Home again: once the army has arrived at the Twins it marches back to Moat Cailin.
-		for _ = 1, 60 do
-			if army.locationId == "the_twins" then
-				break
-			end
-			sim:advanceDay()
-		end
-		expect.equal(army.locationId, "the_twins", "arrived")
+		-- Home again: it starves on until halfway to Moat Cailin, then eats.
 		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "moat_cailin" })
-		local lowMorale = army.morale
-		advanceToSupplyTick(sim)
+		local lowMorale
+		repeat
+			lowMorale = army.morale
+			advanceToSupplyTick(sim)
+		until army.supply > 0
+		expect.truthy(army.locationId == "moat_cailin" or today(sim) * 2 >= army.legStartDay + army.legEndDay, "not before halfway")
 		expect.equal(army.supply, military.SupplyGainHome)
 		expect.equal(army.starving, false, "recovered")
 		expect.equal(army.morale, lowMorale + military.MoraleRecoveryHome)
@@ -1094,7 +1086,7 @@ return function(t)
 	t.test("an army starved below half the minimum size deserts", function()
 		local sim = quietSim({ ["Military.SupplyLossForeign"] = 100, ["Military.AttritionStarving"] = 0.5 })
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "moat_cailin" })
-		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "the_twins" })
+		sim.state.armies.army_1.locationId = "the_twins"
 		local sizes = {}
 		local events = {}
 		for _ = 1, 10 do
@@ -1157,8 +1149,8 @@ return function(t)
 
 	t.test("levy and garrison pools refill every month up to their maximum", function()
 		local sim = quietSim()
-		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
-		-- Nothing spends garrisons yet, and nobody occupies land yet: set both up by hand.
+		-- Men lost, spent garrisons and occupation are set up by hand.
+		sim.state.provinces.winterfell.levies = 0
 		sim.state.provinces.winterfell.garrisonTroops = 0
 		sim.state.provinces.wolfswood.levies = 0
 		sim.state.provinces.wolfswood.occupierHouseId = "bolton"
@@ -1180,7 +1172,7 @@ return function(t)
 
 		-- Rounding up ignores floating-point noise: 10,800 * 0.07 is 756.0000000000001, not 757.
 		local tuned = quietSim({ ["Military.LevyReplenishPerMonth"] = 0.07 })
-		submitOk(tuned, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
+		tuned.state.provinces.winterfell.levies = 0
 		tuned:advanceToNextMonth()
 		expect.equal(tuned.state.provinces.winterfell.levies, 756)
 	end)
@@ -1208,7 +1200,7 @@ return function(t)
 			{ "ArmyArrived", { originId = "winterfell", provinceId = "moat_cailin" }, "The Army of Winterfell has reached Moat Cailin.", "info" },
 			{ "ArmySplit", { originId = "pyke", troops = 1850 }, "The Army of Pyke divided: 1,850 men march under a new banner.", "quiet" },
 			{ "ArmiesMerged", { originId = "pyke", troops = 3700 }, "Armies joined the Army of Pyke: 3,700 men now march together.", "quiet" },
-			{ "ArmyDisbanded", { originId = "pyke", troops = 3700, returned = 3000 }, "The Army of Pyke was disbanded: 3,000 of 3,700 men returned to the levies.", "quiet" },
+			{ "ArmyDisbanded", { originId = "pyke", troops = 3700, returned = 3000 }, "The Army of Pyke was disbanded: 3,000 of 3,700 men returned to the levies at once; your levies refill over the coming months.", "quiet" },
 			{ "ArmyStarving", { originId = "pyke", provinceId = "lannisport" }, "The Army of Pyke has run out of supplies in Lannisport. Men are dying.", "bad" },
 			{ "ArmyDesertion", { originId = "pyke", provinceId = "lannisport", troops = 40 }, "The Army of Pyke melted away in Lannisport: its last 40 men deserted.", "bad" },
 		}

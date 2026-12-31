@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 156 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety and the server adapters (Scenarios A–N below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 165 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -64,6 +64,7 @@ Test infrastructure:
 | K — World map | `k_map.spec.luau` | Exactly nine great houses with the specified palettes and seats; every region references a valid house and matches a game region; 4–10 sub-territories per region, each selecting a real province of that region, with valid shades; no overlaps and region outlines that agree with their sub-territories (sampled every 9 units); required locations present, each holding on its own province's land and matching the province position; the Wall band at y 80–130 across the continent, the Gift below it, the Stepstones; sigil art for all nine houses; exact triangulation of every outline. |
 | M — Save safety | `m_save_safety.spec.luau` | A new campaign never autosaves or saves over an older save without the host confirming exactly what they were asked about; a change of host never writes into the new host's save; the host's progress is saved as they leave, also when a write is under way or fails while others play on; a write that landed despite an error is not a conflict; late joiners and a new host hear that saving fails; a load is dropped if the host who asked has left, never writes over the save it was asked for, and waits while a departed player's progress cannot be written; neither reading save information nor a failed load allows a newer save to be replaced; a failing autosave is reported once; a change made while a save is written stays unsaved. |
 | N — Server adapters | `n_adapters.spec.luau` | The real services with stand-ins for Roblox: live servers use the production store and Studio the development one; remotes pass caller, command and payload in order and send updates; the heartbeat replicates; the autosave loop saves; shutdown saves whether it runs before or after the player is removed, and waits for a write in progress. |
+| O — Army integrity | `o_integrity.spec.luau` | Five years of raising never puts more men under arms than the realm's levy maximums; an unpaid army loses men and morale, one its house's income covers does not; no levies are raised in debt; disbanding returns men at once only to the province stood in, nobody abroad or at sea; a marching army is in the province it left until halfway; leaderless armies are given a free commander. |
 
 ## 3. Manual Studio procedures (results: [TEST_COVERAGE.md](TEST_COVERAGE.md#studio-results-recorded))
 
@@ -282,6 +283,21 @@ Use a fresh campaign as House Stark (the numbers below assume Winterfell was not
    no army is selected and the next click on land gives no order. In a two-player Local Server
    where player 2 leads Stark, the same load sends the host back to the lobby; choosing another
    house shows only the armies of the loaded campaign, with the right banners and counts.
+
+### 3.11b Men and gold are finite (milestone M2)
+1. Start a new campaign and lead Stark. **Expected:** the Military tab shows the levies at home
+   out of 33,350.
+2. Select a province you hold and click "Call all levies here". **Expected:** levies at home drop
+   to 0.
+3. Resume at >>> for two months. **Expected:** levies at home stay at 0 while the army serves.
+4. Keep running until the treasury goes below zero (about half a year). **Expected:** a warning
+   that unpaid men have deserted, repeated monthly; the Raise buttons are disabled and say the
+   treasury is in debt.
+5. Select an army standing in one of your provinces and click Disband. **Expected:** the prompt
+   says how many return now and that the levies refill over the coming months, and exactly that
+   happens.
+6. March an army into another house's province and click Disband there. **Expected:** "Nobody
+   returns at once".
 
 ### 3.12 Mobile layout
 1. Use the Device emulator (for example an iPhone landscape profile). **Expected:**

@@ -13,6 +13,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Content = require(ReplicatedStorage.Shared.Data.Content)
+local EventText = require(ReplicatedStorage.Shared.Text.EventText)
 local EconomyRules = require(ReplicatedStorage.Shared.Rules.EconomyRules)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
@@ -137,7 +138,7 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 		local leviesRow = UI.statRow("Levies", `{Format.troops(levies)} / {Format.troops(leviesMax)}`, 1, stats)
 		Tooltip.setText(
 			leviesRow,
-			`Men this province can raise into an army. The pool refills by {Format.troops(math.ceil(leviesMax * config.LevyReplenishPerMonth))} a month (unless occupied) up to {Format.troops(leviesMax)}, which grows with development.`
+			`Men this province can raise into an army. The pool refills by up to {Format.troops(math.ceil(leviesMax * config.LevyReplenishPerMonth))} a month (unless occupied) up to {Format.troops(leviesMax)}, which grows with development. Men your house has under arms still count, so nobody replaces them while they serve.`
 		)
 		local garrison, garrisonMax = view.garrisonTroops or 0, view.garrisonMax or 0
 		local garrisonRow = UI.statRow("Garrison", `{Format.troops(garrison)} / {Format.troops(garrisonMax)}`, 2, stats)
@@ -207,11 +208,13 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 		})
 		if not held then
 			UI.setEnabled(raise, false, `{definition.name} is occupied; its levies cannot be raised.`)
+		elseif myHouse.treasury < 0 then
+			UI.setEnabled(raise, false, EventText.debtBlocksRaising)
 		elseif levies < config.MinArmySize then
 			UI.setEnabled(
 				raise,
 				false,
-				`{definition.name} has {Format.troops(levies)} levies; at least {Format.troops(config.MinArmySize)} are needed to raise an army. The pool refills by {Format.troops(math.ceil(leviesMax * config.LevyReplenishPerMonth))} a month.`
+				`{definition.name} has {Format.troops(levies)} levies; at least {Format.troops(config.MinArmySize)} are needed to raise an army. The pool refills by up to {Format.troops(math.ceil(leviesMax * config.LevyReplenishPerMonth))} a month; men under arms still count against what your realm can muster.`
 			)
 		elseif fielded >= config.MaxArmiesPerHouse then
 			UI.setEnabled(raise, false, `Your house already fields {config.MaxArmiesPerHouse} armies, the most it can keep.`)
@@ -223,7 +226,7 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 			local leader = if commander then ArmyInfo.commanderText(store, { commanderId = commander.id }) else "nobody (every adult already leads an army)"
 			Tooltip.setText(
 				raise,
-				`Raise the {MilitaryRules.armyName({ originId = provinceId })}: {Format.troops(levies)} men led by {leader}. Upkeep {Format.gold(MilitaryRules.upkeep(units, config))} gold a month. The levy pool empties and refills over the months.`
+				`Raise the {MilitaryRules.armyName({ originId = provinceId })}: {Format.troops(levies)} men led by {leader}. Upkeep {Format.gold(MilitaryRules.upkeep(units, config))} gold a month. The levy pool empties, and these men count against what your realm can muster while they serve.`
 			)
 		end
 
@@ -241,6 +244,8 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 		local plan = callPlan(store, myHouse, myHouseId, provinceId)
 		if not held then
 			UI.setEnabled(call, false, `{definition.name} is occupied; your levies cannot gather there.`)
+		elseif myHouse.treasury < 0 then
+			UI.setEnabled(call, false, EventText.debtBlocksRaising)
 		elseif plan.withLevies == 0 then
 			UI.setEnabled(call, false, `No province of your house has the {Format.troops(config.MinArmySize)} levies needed to raise an army.`)
 		elseif plan.armies == 0 then

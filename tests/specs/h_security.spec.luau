@@ -227,6 +227,20 @@ return function(t)
 			table.insert(armyIds, "lannister")
 			return armyIds[nextInt(#armyIds)]
 		end
+		-- Two of the house's armies standing together, if any.
+		local function standingTogether(): (string?, string?)
+			local at: { [string]: string } = {}
+			for _, armyId in fx.TableUtil.sortedKeys(host.sim.state.armies) do
+				local army = host.sim.state.armies[armyId]
+				if army.houseId == "stark" and #army.route == 0 then
+					if at[army.locationId] then
+						return armyId, at[army.locationId]
+					end
+					at[army.locationId] = armyId
+				end
+			end
+			return nil, nil
+		end
 		local accepted = {}
 		for step = 1, 1500 do
 			controls.advance(0.5)
@@ -234,6 +248,13 @@ return function(t)
 			local payload = {}
 			for _, field in fx.TableUtil.sortedKeys(CommandProcessor.schemaFor(name)) do
 				payload[field] = pick(field)
+			end
+			-- Random ids rarely name a mergeable pair, so half the merges are aimed at one.
+			if name == Commands.MergeArmies and nextInt(2) == 1 then
+				local first, second = standingTogether()
+				if first then
+					payload = { armyId = first, intoArmyId = second }
+				end
 			end
 			local ok, result = pcall(host.handleRequest, host, 1, name, payload)
 			expect.truthy(ok, `handleRequest threw for {name}: {tostring(result)}`)

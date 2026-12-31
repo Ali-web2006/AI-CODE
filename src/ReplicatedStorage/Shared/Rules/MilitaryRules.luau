@@ -166,6 +166,25 @@ function MilitaryRules.splitMen(total: number, fractions: { [string]: number }):
 	return result
 end
 
+-- The province an army is in: a marching army is in the one it left until halfway along the leg,
+-- then in the one it is heading for. Supply and disbanding go by this.
+function MilitaryRules.groundOf(army: { locationId: string, route: { string }, legStartDay: number?, legEndDay: number? }, dayNumber: number): string
+	local start, finish = army.legStartDay, army.legEndDay
+	if start ~= nil and finish ~= nil and 2 * dayNumber >= start + finish then
+		return army.route[1]
+	end
+	return army.locationId
+end
+
+-- Aboard ships: on a sea leg.
+function MilitaryRules.atSea(army: { locationId: string, route: { string }, legStartDay: number? }): boolean
+	if army.legStartDay == nil or #army.route == 0 then
+		return false
+	end
+	local definition = Content.provinces[army.locationId]
+	return definition ~= nil and definition.adjacent[army.route[1]] == "sea"
+end
+
 -- Total men in a unit map.
 function MilitaryRules.troops(units: Units): number
 	local total = 0

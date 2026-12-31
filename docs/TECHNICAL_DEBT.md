@@ -24,12 +24,17 @@ player and runs `BindToClose`. Still open, by design: if DataStores are down at 
 falls back to memory, which the interface states.
 
 ### TD-2 Unlimited manpower and free debt (M2)
+**Fixed in M2 and covered by tests; awaiting the Studio check.** The old behaviour:
+
 `Military.processMonth` refills a province's levies without counting the men already under arms
 (`Simulation/Military.luau:972-996`), raising never checks gold (`checkRaiseArmy`), and merging
 frees places under the 12-army limit. Twenty years of raising: Stark 670,910 men, treasury
 -136,873, morale 100.
 
 ### TD-3 Disbanding teleports and resets (M2)
+**Teleport fixed in M2.** Still open, by choice: disbanding on your own land and raising again
+at once renews supply and starting morale. The old behaviour:
+
 `applyDisbandArmy` returns survivors instantly to any of the house's levy pools. An army at King's
 Landing or at sea is home at once; raising at Winterfell and disbanding moved 5,324 men into White
 Harbor; a disband and re-raise turns morale 3 into 65 and supply into 100.
@@ -43,7 +48,7 @@ Harbor; a disband and re-raise turns morale 3 into 65 and supply into 100.
 | TD-6 | The main map ignores ownership: region owner is hard-coded in `MapData`, `generate_map.py` and the map test; house colours exist twice and differ | Riverlands handed to Lannister: Houses view unchanged | M3 |
 | TD-7 | A dead ruler or commander saves but cannot be loaded | Forced-death probe: "ruler 'robert_baratheon' is dead" | M4, before any death exists |
 | TD-8 | Client sync and `PersistenceService`'s DataStore calls have no tests (the services' wiring is tested since M1) | 29 of 40 injected bugs passed every check at the audit | M4 (sync) |
-| TD-9 | A marching army counts as at its origin for contact and at its destination for supply; armies cross on the road unseen | `CampaignState.luau:244-246`, `Military.luau:873` | M2 |
+| TD-9 | Supply and disbanding use one rule since M2 (origin until halfway); contact between armies, including crossing on the road, does not exist yet | `MilitaryRules.groundOf` | M4 |
 | TD-10 | Host is whoever joined first; a stranger can load their save over everyone, and the owner cannot take it back | Security probe | M1 covers the data loss; the rule is a later decision |
 | TD-11 | Traced coastline from an image of unknown rights; Westeros names | [ASSETS.md](../ASSETS.md) | Decisions D2, D3 |
 
