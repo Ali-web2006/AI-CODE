@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 168 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 169 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
