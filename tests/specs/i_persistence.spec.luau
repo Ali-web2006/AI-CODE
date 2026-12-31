@@ -254,13 +254,13 @@ return function(t)
 			end,
 			sessionId = "s1",
 		})
-		local write = repository:write(1, Serializer.serialize(fx.newState(), 1, nil))
+		local write = repository:write(1, Serializer.serialize(fx.newState(), 1, nil), 0)
 		expect.truthy(write.ok, `write failed: {write.message}`)
 		expect.equal(write.revision, 1)
 		expect.deepEqual(sleeps, { 1, 2 }, "backoff between attempts")
 
 		failuresLeft = 10
-		local failed = repository:write(1, Serializer.serialize(fx.newState(), 2, nil))
+		local failed = repository:write(1, Serializer.serialize(fx.newState(), 2, nil), 1)
 		expect.result(failed, "StorageUnavailable", "gives up after MaxAttempts")
 		expect.equal(inner:get("host_1").revision, 1, "stored data untouched by the failed write")
 	end)
@@ -277,17 +277,16 @@ return function(t)
 			})
 		end
 		local serverA, serverB = repo("A"), repo("B")
-		serverA:read(1)
-		serverB:read(1)
-		expect.truthy(serverA:write(1, Serializer.serialize(fx.newState(nil, 1), 1, nil)).ok)
-		local conflict = serverB:write(1, Serializer.serialize(fx.newState(nil, 2), 2, nil))
+		-- Both saw an empty slot.
+		expect.truthy(serverA:write(1, Serializer.serialize(fx.newState(nil, 1), 1, nil), 0).ok)
+		local conflict = serverB:write(1, Serializer.serialize(fx.newState(nil, 2), 2, nil), 0)
 		expect.result(conflict, "SaveConflict")
 		local stored = backend:get("host_1")
 		expect.equal(stored.writerSessionId, "A", "server A's newer data survived")
 		expect.equal(stored.campaign.seed, 1)
 		-- After re-reading, B knows the current revision and may save again.
-		serverB:read(1)
-		expect.truthy(serverB:write(1, Serializer.serialize(fx.newState(nil, 2), 3, nil)).ok)
+		local seen = serverB:read(1).record.revision
+		expect.truthy(serverB:write(1, Serializer.serialize(fx.newState(nil, 2), 3, nil), seen).ok)
 		expect.equal(backend:get("host_1").revision, 2)
 	end)
 
@@ -300,7 +299,7 @@ return function(t)
 			sleep = function() end,
 			sessionId = "s",
 		})
-		expect.result(repository:write(1, Serializer.serialize(fx.newState(), 1, nil)), "InvalidSave")
+		expect.result(repository:write(1, Serializer.serialize(fx.newState(), 1, nil), 0), "InvalidSave")
 		expect.equal(backend:get("host_1"), nil)
 	end)
 

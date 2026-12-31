@@ -7,6 +7,8 @@ planned milestone or misleads players. **Medium** and **Low** can wait. Paths ar
 ## Critical
 
 ### TD-1 Saves can be destroyed or lost (M1)
+**Fixed in M1 and covered by tests; awaiting the Studio check.** The table records the old behaviour.
+
 | Case | What happens | Where |
 |---|---|---|
 | P1 | A new campaign's first autosave replaces the player's earlier save; the first write reads the revision, then overwrites | `ServerScriptService/App/CampaignRepository.luau:144-151` |
@@ -17,9 +19,9 @@ planned milestone or misleads players. **Medium** and **Low** can wait. Paths ar
 | P6 | After a conflict every autosave fails and nobody is told | `CampaignHost` |
 | P7 | A command made while a save is being written is marked as saved | `CampaignHost.saveForHost` |
 
-All seven reproduced by probe. That Roblox removes the player before `BindToClose` in P3 is general
-knowledge; the fix should not depend on the order. Related, from reading the code: if DataStores
-are down at start, production falls back to memory, and the autosave loop has no `pcall`.
+All seven reproduced by probe. The fix does not depend on the order in which Roblox removes the
+player and runs `BindToClose`. Still open, by design: if DataStores are down at start, production
+falls back to memory, which the interface states.
 
 ### TD-2 Unlimited manpower and free debt (M2)
 `Military.processMonth` refills a province's levies without counting the men already under arms
@@ -40,7 +42,7 @@ Harbor; a disband and re-raise turns morale 3 into 65 and supply into 100.
 | TD-5 | Map geometry disagrees with adjacency: 18 pairs touch but cannot march, 7 links do not touch, about 79% of Dragonstone lies on the mainland, 5 sea lanes cross land | Geometry probe over `MapData` and `ProvinceDefinitions` | M3 |
 | TD-6 | The main map ignores ownership: region owner is hard-coded in `MapData`, `generate_map.py` and the map test; house colours exist twice and differ | Riverlands handed to Lannister: Houses view unchanged | M3 |
 | TD-7 | A dead ruler or commander saves but cannot be loaded | Forced-death probe: "ruler 'robert_baratheon' is dead" | M4, before any death exists |
-| TD-8 | Server adapters and client sync have no tests | 29 of 40 injected bugs passed every check | M1 (adapters), M4 (sync) |
+| TD-8 | Client sync and `PersistenceService`'s DataStore calls have no tests (the services' wiring is tested since M1) | 29 of 40 injected bugs passed every check at the audit | M4 (sync) |
 | TD-9 | A marching army counts as at its origin for contact and at its destination for supply; armies cross on the road unseen | `CampaignState.luau:244-246`, `Military.luau:873` | M2 |
 | TD-10 | Host is whoever joined first; a stranger can load their save over everyone, and the owner cannot take it back | Security probe | M1 covers the data loss; the rule is a later decision |
 | TD-11 | Traced coastline from an image of unknown rights; Westeros names | [ASSETS.md](../ASSETS.md) | Decisions D2, D3 |

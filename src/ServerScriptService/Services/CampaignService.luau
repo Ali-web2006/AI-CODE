@@ -50,17 +50,18 @@ function CampaignService.start(host: CampaignHost.CampaignHost, remotes: RemoteS
 	task.spawn(function()
 		while true do
 			task.wait(GameConfig.Persistence.AutosaveIntervalSeconds)
-			if host:shouldAutosave() then
-				host:saveForHost("autosave")
-				remotes.send(host:collectReplication(true))
-			end
+			host:saveUnsaved("autosave")
+			remotes.send(host:collectReplication(true))
 		end
 	end)
 
 	game:BindToClose(function()
-		if host:shouldAutosave() then
-			host:saveForHost("shutdown")
+		-- A write already under way (the last player's, or an autosave) must finish before the
+		-- server closes.
+		while host.saving do
+			task.wait()
 		end
+		host:saveUnsaved("shutdown")
 	end)
 end
 

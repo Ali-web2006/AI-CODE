@@ -34,7 +34,8 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
   maximums already take modifiers from a buildings hook, which the buildings phase will fill.
 * **AI rulers:** they develop their lands and court each other through the same validated
   commands players use.
-* **Saves:** versioned save/load with revision-conflict protection, retries, and a labelled
+* **Saves:** versioned save/load that asks before replacing an older save, saves when the host
+  leaves and reports failures, with revision-conflict protection, retries, and a labelled
   in-memory fallback when DataStores are unavailable.
 * **Interface:** a parchment-and-charcoal UI with the world map below, six map modes, tooltips
   that explain every number, and a chronicle. It is responsive, with a compact layout and touch

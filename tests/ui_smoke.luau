@@ -422,6 +422,16 @@ local host = CampaignHost.new({
 	persistence = { available = true, backendName = backend.name, persistent = false, reason = "in-memory storage" },
 })
 
+-- The host already has a save from an earlier session.
+do
+	local CampaignSerializer = requirePath("ServerScriptService.App.CampaignSerializer")
+	backend:update("host_1", function()
+		local record = CampaignSerializer.serialize(host.sim.state, 1600000000, "stark")
+		record.revision = 1
+		return record
+	end)
+end
+
 -- Remotes as the server would create them.
 local net = roblox.Instance.new("Folder")
 net.Name = Protocol.RemoteFolderName
@@ -521,6 +531,7 @@ local lobby = guiRoot().Root.Lobby
 check(lobby.Visible, "lobby is shown before a house is chosen")
 local starkName = findByText("House Stark", "TextLabel")
 check(starkName ~= nil, "lobby lists House Stark")
+check(findContaining("leaves that save untouched") ~= nil, "the lobby says a new campaign leaves the older save alone")
 click(starkName.Parent)
 local lead = findByText("Lead House Stark", "TextButton")
 check(lead ~= nil, "selecting the card shows 'Lead House Stark'")
@@ -963,6 +974,18 @@ clock.now += 30
 click(findByText("Campaign", "TextButton"))
 click(findByText("Save campaign", "TextButton"))
 check(table.find(requestLog, Protocol.Commands.SaveCampaign) ~= nil, "save request reached the server")
+check(findByText("Replace old save", "TextButton") ~= nil, "saving over an older save asks first")
+check(backend:get("host_1").revision == 1, "and writes nothing yet")
+if findByText("Keep old save", "TextButton") then
+	click(findByText("Keep old save", "TextButton"))
+end
+check(findByText("Replace old save", "TextButton") == nil, "keeping the old save closes the question")
+clock.now += 30
+click(findByText("Save campaign", "TextButton"))
+if findByText("Replace old save", "TextButton") then
+	click(findByText("Replace old save", "TextButton"))
+end
+check(backend:get("host_1").revision == 2, "confirming replaces the older save")
 local savedDate = table.clone(store.campaign.clock.date)
 host.sim:advanceToNextMonth()
 pump()
@@ -1020,6 +1043,23 @@ store:applyDelta({ seq = store.seq + 1, session = session })
 check(guiRoot().Root.Game.Visible and mapRoot:FindFirstChild("Army_army_3", true) == nil, "back in the game, tokens of armies that no longer exist are gone")
 store:applyFull(networkCopy(host:syncPayload(1)))
 check(mapRoot:FindFirstChild("Army_army_3", true) ~= nil, "and the real state is restored")
+
+-- A save that fails leaves a lasting mark: the toast alone is gone after a few seconds.
+backend:update("host_1", function(current)
+	current.revision += 1 -- another server saved in the meantime
+	current.writerSessionId = "another-server"
+	return current
+end)
+host:saveForHost("autosave")
+pump()
+check(findByText("Not saved!", "TextButton") ~= nil, "a failed save marks the Campaign button")
+clock.now += 30
+click(findByText("Not saved!", "TextButton") or findByText("Campaign", "TextButton"))
+click(findByText("Save campaign", "TextButton"))
+if findByText("Replace old save", "TextButton") then
+	click(findByText("Replace old save", "TextButton"))
+end
+check(findByText("Campaign", "TextButton") ~= nil and findByText("Not saved!", "TextButton") == nil, "a successful save clears the mark")
 
 -- The map's framing, camera and zoom levels (UI/MapConfig) ------------------------------------------
 -- (In a function of its own: the main chunk is close to Luau's limit of 200 locals.)

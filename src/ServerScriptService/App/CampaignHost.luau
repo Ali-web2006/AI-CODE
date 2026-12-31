@@ -7,7 +7,8 @@
 	  * routes every client request: type checks -> rate limit -> session authorization ->
 	    session command or CommandProcessor (game commands)
 	  * enforces the clock permission policy (GameConfig.Sessions)
-	  * save / load / autosave through a CampaignRepository
+	  * save / load / autosave through a CampaignRepository, writing only into slots the running
+	    campaign has a claim to (see writeSlot)
 	  * builds per-player, sequenced replication payloads from the ChangeJournal
 
 	It never touches Instances, RemoteEvents or DataStoreService; the Services folder adapts it to
@@ -21,6 +22,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CalendarDate = require(ReplicatedStorage.Shared.Util.CalendarDate)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local GameTypes = require(ReplicatedStorage.Shared.Types.GameTypes)
+local TableUtil = require(ReplicatedStorage.Shared.Util.TableUtil)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 
 local SimulationFolder = script.Parent.Parent.Simulation
@@ -77,9 +79,13 @@ local SESSION_SCHEMAS: { [string]: PayloadSchema.Schema } = {
 	[Commands.SetPaused] = { paused = "boolean" },
 	[Commands.GetSaveInfo] = {},
 	[Commands.SaveCampaign] = {},
+	[Commands.OverwriteSave] = {},
 	[Commands.LoadCampaign] = {},
 	[Commands.DebugAdvanceMonth] = {},
 }
+
+-- A save slot and the house its player led, for the save's summary.
+type SaveTarget = { userId: number, houseId: string? }
 
 local CampaignHost = {}
 CampaignHost.__index = CampaignHost
@@ -100,6 +106,12 @@ type CampaignHostData = {
 	flushRequested: boolean,
 	saving: boolean,
 	dirtySinceSave: boolean,
+	slotRevisions: { [number]: number }, -- slots this campaign may write, at these revisions
+	overwriteOffer: { userId: number, revision: number }?, -- awaiting the host's confirmation
+	departedHost: SaveTarget?, -- where to save once nobody is connected
+	owedSaves: { [number]: SaveTarget }, -- departed hosts whose slot is still behind
+	saveFailing: boolean, -- the last unasked save failed; shown to every player
+	reportedSaveFailure: string?, -- so a repeating autosave failure is announced once
 }
 
 export type CampaignHost = typeof(setmetatable({} :: CampaignHostData, CampaignHost))
@@ -162,6 +174,12 @@ function CampaignHost.new(options: Options): CampaignHost
 		flushRequested = false,
 		saving = false,
 		dirtySinceSave = false,
+		slotRevisions = {},
+		overwriteOffer = nil :: { userId: number, revision: number }?,
+		departedHost = nil :: SaveTarget?,
+		owedSaves = {},
+		saveFailing = false,
+		reportedSaveFailure = nil :: string?,
 	}, CampaignHost)
 
 	local state = CampaignState.createFromBookmark(bookmark, {
@@ -222,6 +240,7 @@ end
 function CampaignHost.playerJoined(self: CampaignHost, userId: number, name: string)
 	self.sessions:join(userId, name)
 	self.playerSeq[userId] = 0
+	self.reportedSaveFailure = nil -- a newcomer has not heard of it yet
 	local reserved = self.sessions:reservedHouseFor(userId)
 	if reserved then
 		local claim = self.sessions:claimHouse(userId, reserved, function(houseId)
@@ -241,6 +260,7 @@ function CampaignHost.playerLeft(self: CampaignHost, userId: number)
 		return
 	end
 	local houseId = session.houseId
+	local departing = if self.sessions:isHost(userId) then { userId = userId, houseId = houseId } else nil
 	self.sessions:leave(userId)
 	self.playerSeq[userId] = nil
 	self.rateLimiter:forget(`u:{userId}`)
@@ -255,6 +275,16 @@ function CampaignHost.playerLeft(self: CampaignHost, userId: number)
 	end
 	self.sim.journal:markSession()
 	self.flushRequested = true
+	-- The host's progress goes into their slot as they leave. If it cannot be written now (a write
+	-- is under way, or storage fails) it stays owed: autosave and shutdown try again.
+	if departing then
+		self.departedHost = departing
+		self.reportedSaveFailure = nil -- the next host has not heard of it yet
+		if (self.dirtySinceSave or self.saving) and self.repository and self.persistence.available then
+			self.owedSaves[userId] = departing
+			self:writeOwedSaves()
+		end
+	end
 end
 
 function CampaignHost.sessionView(self: CampaignHost, userId: number): { [string]: any }
@@ -282,6 +312,7 @@ function CampaignHost.sessionView(self: CampaignHost, userId: number): { [string
 		players = players,
 		reservedHouseIds = reserved,
 		environment = self.environment,
+		saveFailing = self.saveFailing,
 		anyPlayerMayPause = self.config.Sessions.AnyPlayerMayPause,
 		persistence = {
 			available = self.persistence.available,
@@ -381,7 +412,7 @@ function CampaignHost.handleDebugAdvanceMonth(self: CampaignHost, userId: number
 	return ok(`Advanced {days} days to {CalendarDate.format(self.sim.state.clock.date)}.`, { days = days })
 end
 
-local function persistenceGuard(self: CampaignHost, userId: number, requireHost: boolean): Result?
+local function persistenceGuard(self: CampaignHost, userId: number, requireHost: boolean, skipCooldown: boolean?): Result?
 	if not self.repository or not self.persistence.available then
 		return reject(Codes.StorageUnavailable, `Saving is unavailable: {self.persistence.reason or "no storage backend"}.`)
 	end
@@ -390,6 +421,9 @@ local function persistenceGuard(self: CampaignHost, userId: number, requireHost:
 	end
 	if self.saving then
 		return reject(Codes.SaveInProgress, "A save or load is already in progress.")
+	end
+	if skipCooldown then
+		return nil
 	end
 	local ready, remaining = self.rateLimiter:tryCooldown(`p:{userId}`, self.config.Network.PersistenceCooldownSeconds)
 	if not ready then
@@ -424,40 +458,164 @@ function CampaignHost.handleGetSaveInfo(self: CampaignHost, userId: number): Res
 	})
 end
 
--- Saves the campaign into the host's slot. Used by the Save command, autosave and shutdown.
-function CampaignHost.saveForHost(self: CampaignHost, reason: string): Result
-	local hostUserId = self.sessions:hostUserId()
-	if not hostUserId then
+-- The slot the campaign is saved to: the host's, or the last host's once nobody is connected.
+function CampaignHost.saveTarget(self: CampaignHost): SaveTarget?
+	local userId = self.sessions:hostUserId()
+	if userId then
+		return { userId = userId, houseId = self.sessions:houseOf(userId) }
+	end
+	return self.departedHost
+end
+
+--[[
+	Writes the campaign into a slot. A campaign may write only where it has a claim: a slot it
+	loaded or saved before (at the revision it last saw there), an empty slot, or the revision the
+	host agreed to replace. Anything else is refused, so a save is never lost without asking.
+	May yield.
+]]
+local function writeSlot(self: CampaignHost, target: SaveTarget, confirmedRevision: number?): Result
+	local repository = self.repository :: CampaignRepository.CampaignRepository
+	local expected = self.slotRevisions[target.userId]
+	if expected == nil then
+		local read = repository:read(target.userId)
+		-- InvalidSave: something is stored there that is not a save; replacing it needs consent too.
+		if not read.ok and read.code ~= Codes.InvalidSave then
+			return reject(read.code, read.message)
+		end
+		local record = read.record
+		if read.ok and not record then
+			expected = 0
+		else
+			local found = if record and type(record.revision) == "number" then record.revision else read.revision or 0
+			if confirmedRevision ~= found then
+				local date = record and record.summary and record.summary.date
+				local from = if date and CalendarDate.isValid(date) then ` from {CalendarDate.format(date)}` else ""
+				local asked = reject(Codes.OverwriteRequired, `You already have a saved campaign{from}. Replacing it cannot be undone.`)
+				asked.data = { revision = found }
+				return asked
+			end
+			expected = found
+		end
+	end
+	-- The claim, or the host's consent, holds even if this write fails.
+	self.slotRevisions[target.userId] = expected :: number
+	-- Serialize synchronously so the snapshot is consistent even though the write may yield.
+	local record = CampaignSerializer.serialize(self.sim.state, self.wallClock(), target.houseId)
+	-- Clean as of this snapshot: changes made while the write yields mark it dirty again. A departed
+	-- host's slot says nothing about the present host's, which stays unsaved.
+	local current = self:saveTarget()
+	if current and current.userId == target.userId then
+		self.dirtySinceSave = false
+	end
+	local write = repository:write(target.userId, record, expected :: number)
+	if not write.ok then
+		self.dirtySinceSave = true
+		if write.code == Codes.SaveConflict then
+			self.slotRevisions[target.userId] = nil -- the next save asks before replacing
+		end
+		return reject(write.code, write.message)
+	end
+	self.slotRevisions[target.userId] = write.revision :: number
+	return ok(`Campaign saved ({self.persistence.backendName}).`, { revision = write.revision, date = record.summary.date })
+end
+
+-- Saves the campaign. Used by the Save commands, autosave, the host leaving and shutdown.
+function CampaignHost.saveForHost(self: CampaignHost, reason: string, target: SaveTarget?, confirmedRevision: number?): Result
+	local slot = target or self:saveTarget()
+	if not slot then
 		return reject(Codes.CampaignNotRunning, "No host is connected.")
 	end
 	if not self.repository or not self.persistence.available then
 		return reject(Codes.StorageUnavailable, "No storage backend.")
 	end
-	local repository = self.repository :: CampaignRepository.CampaignRepository
-	-- Serialize synchronously so the snapshot is consistent even though the write may yield.
-	local record = CampaignSerializer.serialize(self.sim.state, self.wallClock(), self.sessions:houseOf(hostUserId))
+	-- This write takes over what the slot is owed; a host leaving during it records a new debt.
+	local owed = self.owedSaves[slot.userId]
+	self.owedSaves[slot.userId] = nil
 	self.saving = true
-	local writeOk, result = pcall(function()
-		return repository:write(hostUserId, record)
-	end)
+	local writeOk, written = pcall(writeSlot, self, slot, confirmedRevision)
 	self.saving = false
-	if not writeOk then
-		self.diagnostics:error("Persistence", `{reason} save crashed: {tostring(result)}`)
-		return reject(Codes.InternalError, "The save failed unexpectedly.")
+	local result: Result
+	if writeOk then
+		result = written :: Result
+	else
+		self.dirtySinceSave = true
+		self.diagnostics:error("Persistence", `{reason} save crashed: {tostring(written)}`)
+		result = reject(Codes.InternalError, "The save failed unexpectedly.")
 	end
-	local write = result :: CampaignRepository.WriteResult
-	if not write.ok then
-		self.diagnostics:warn("Persistence", `{reason} save failed ({write.code}): {write.message}`)
-		return reject(write.code, write.message)
+
+	-- Only a save the host asked for can be confirmed, and only for what they were asked about.
+	if reason == "manual" then
+		self.overwriteOffer = if result.code == Codes.OverwriteRequired
+			then { userId = slot.userId, revision = (result.data :: { [string]: any }).revision }
+			else nil
 	end
-	self.dirtySinceSave = false
-	self.diagnostics:info("Persistence", `{reason} save written (revision {write.revision}) at {CalendarDate.format(record.summary.date)}`)
-	SimContext.emitEvent(self.sim:context(), "CampaignSaved", "low", nil, {
-		date = CalendarDate.clone(record.summary.date),
-		revision = write.revision,
-		backend = self.persistence.backendName,
-	})
-	return ok(`Campaign saved ({self.persistence.backendName}).`, { revision = write.revision, date = record.summary.date })
+
+	-- Storage trouble passes, so the slot is still owed. Other refusals would only repeat, or need
+	-- a consent the departed player cannot give.
+	if result.code == Codes.StorageUnavailable then
+		self.owedSaves[slot.userId] = self.owedSaves[slot.userId] or owed
+	end
+	local present = self:saveTarget()
+	local isPresent = present ~= nil and present.userId == slot.userId
+
+	if result.ok then
+		local data = result.data :: { [string]: any }
+		self.reportedSaveFailure = nil
+		self:setSaveFailing(false)
+		self.diagnostics:info("Persistence", `{reason} save written (revision {data.revision}) at {CalendarDate.format(data.date)}`)
+		SimContext.emitEvent(self.sim:context(), "CampaignSaved", "low", nil, {
+			date = CalendarDate.clone(data.date),
+			revision = data.revision,
+			backend = self.persistence.backendName,
+		})
+	else
+		self.diagnostics:warn("Persistence", `{reason} save failed ({result.code}): {result.message}`)
+		-- Someone who pressed Save sees the result. Other failures to save the running campaign
+		-- are marked, and announced once per kind.
+		if reason ~= "manual" and isPresent then
+			self:setSaveFailing(true)
+			if self.reportedSaveFailure ~= result.code then
+				self.reportedSaveFailure = result.code
+				SimContext.emitEvent(self.sim:context(), "SaveFailed", "high", nil, { code = result.code, message = result.message })
+				self.flushRequested = true
+			end
+		end
+	end
+	return result
+end
+
+function CampaignHost.setSaveFailing(self: CampaignHost, failing: boolean)
+	if self.saveFailing ~= failing then
+		self.saveFailing = failing
+		self.sim.journal:markSession()
+		self.flushRequested = true
+	end
+end
+
+-- Writes the slots of departed hosts that are still behind: each once, including any that fall
+-- due while another is being written.
+function CampaignHost.writeOwedSaves(self: CampaignHost)
+	local tried: { [number]: boolean } = {}
+	local found = true
+	while found and not self.saving do
+		found = false
+		for _, userId in TableUtil.sortedKeys(self.owedSaves) do
+			if not tried[userId] then
+				tried[userId] = true
+				found = true
+				self:saveForHost("leave", self.owedSaves[userId])
+				break
+			end
+		end
+	end
+end
+
+-- What the autosave loop and shutdown do. Returns the present host's save result, if one was due.
+function CampaignHost.saveUnsaved(self: CampaignHost, reason: string): Result?
+	self:writeOwedSaves()
+	local result = if self:shouldAutosave() then self:saveForHost(reason) else nil
+	self:writeOwedSaves() -- a host may have left while that was written
+	return result
 end
 
 function CampaignHost.handleSave(self: CampaignHost, userId: number): Result
@@ -468,10 +626,32 @@ function CampaignHost.handleSave(self: CampaignHost, userId: number): Result
 	return self:saveForHost("manual")
 end
 
+-- The host's "yes" to the OverwriteRequired answer of a save. It skips the storage cooldown,
+-- which that save has just been through.
+function CampaignHost.handleOverwriteSave(self: CampaignHost, userId: number): Result
+	local blocked = persistenceGuard(self, userId, true, true)
+	if blocked then
+		return blocked
+	end
+	local offer = self.overwriteOffer
+	if not offer or offer.userId ~= userId then
+		return reject(Codes.InvalidTarget, "There is nothing to replace. Press Save first.")
+	end
+	self.overwriteOffer = nil
+	return self:saveForHost("manual", nil, offer.revision)
+end
+
 function CampaignHost.handleLoad(self: CampaignHost, userId: number): Result
 	local blocked = persistenceGuard(self, userId, true)
 	if blocked then
 		return blocked
+	end
+	-- The loader asks for what is stored, so their own slot is not written first. Anyone else
+	-- still owed this campaign is paid before it is replaced.
+	self.owedSaves[userId] = nil
+	self:writeOwedSaves()
+	if next(self.owedSaves) then
+		return reject(Codes.StorageUnavailable, "A departed player's progress could not be saved yet. Try loading again shortly.")
 	end
 	local repository = self.repository :: CampaignRepository.CampaignRepository
 	self.saving = true
@@ -484,6 +664,9 @@ function CampaignHost.handleLoad(self: CampaignHost, userId: number): Result
 		return reject(Codes.InternalError, "The load failed unexpectedly.")
 	end
 	local read = readResult :: CampaignRepository.ReadResult
+	if not self.sessions:isHost(userId) then
+		return reject(Codes.NotAuthorized, "Only the host may save or load the campaign.")
+	end
 	if not read.ok then
 		return reject(read.code, read.message)
 	end
@@ -505,6 +688,11 @@ function CampaignHost.handleLoad(self: CampaignHost, userId: number): Result
 	local state = result.state :: GameTypes.CampaignState
 	self:installState(state)
 	self.dirtySinceSave = false
+	-- The campaign is now this save: it may replace it, and has no claim on any other slot.
+	self.slotRevisions = { [userId] = if type(read.record.revision) == "number" then read.record.revision else 0 }
+	self.overwriteOffer = nil
+	self.reportedSaveFailure = nil
+	self:setSaveFailing(false)
 
 	-- Restore the host to the house they led when saving, if nobody else holds it.
 	local summary = read.record.summary
@@ -535,6 +723,8 @@ function CampaignHost.dispatch(self: CampaignHost, userId: number, commandName: 
 		return self:handleGetSaveInfo(userId)
 	elseif commandName == Commands.SaveCampaign then
 		return self:handleSave(userId)
+	elseif commandName == Commands.OverwriteSave then
+		return self:handleOverwriteSave(userId)
 	elseif commandName == Commands.LoadCampaign then
 		return self:handleLoad(userId)
 	elseif commandName == Commands.DebugAdvanceMonth then
@@ -647,8 +837,7 @@ function CampaignHost.shouldAutosave(self: CampaignHost): boolean
 		and not self.saving
 		and self.repository ~= nil
 		and self.persistence.available
-		and self.sessions:hostUserId() ~= nil
-		and self.sessions:claimedCount() > 0
+		and self:saveTarget() ~= nil
 end
 
 return CampaignHost

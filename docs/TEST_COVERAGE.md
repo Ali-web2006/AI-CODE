@@ -1,6 +1,9 @@
 # Test coverage
 
-## Results at commit `3767a3e`
+## Results at the audit (commit `3767a3e`)
+
+Since M1: 154 scenario tests (A-N) and 216 UI checks pass, and the server's services are tested
+with stand-ins for Roblox (`n_adapters.spec.luau`).
 
 `./scripts/verify.sh` passes in a fresh container:
 

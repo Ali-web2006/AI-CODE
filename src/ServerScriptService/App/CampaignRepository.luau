@@ -12,9 +12,9 @@
 	Guarantees:
 	  * Bounded retries with backoff for transient failures (Persistence.MaxAttempts/BackoffSeconds).
 	  * Optimistic concurrency: every record carries a monotonically increasing `revision`. A write
-	    succeeds only if the stored revision equals the revision this session last read or wrote;
-	    otherwise it is cancelled inside the update transform and reported as a conflict, so an
-	    older session can never overwrite newer data.
+	    names the revision it expects to replace (0 for an empty slot) and is cancelled inside the
+	    update transform if the stored one differs. Reading a slot gives no right to write it: which
+	    revision a campaign may replace is CampaignHost's decision.
 	  * Records larger than Persistence.MaxSerializedBytes are refused before any write.
 	  * Failures never touch in-memory campaign state; callers decide what to do.
 ]]
@@ -44,6 +44,7 @@ export type ReadResult = {
 	code: string,
 	message: string,
 	record: CampaignSerializer.SaveRecord?,
+	revision: number?, -- of stored data that is not a save, so it can still be replaced
 }
 
 export type WriteResult = {
@@ -62,7 +63,6 @@ type RepositoryData = {
 	config: PersistenceConfig,
 	sleep: (seconds: number) -> (),
 	sessionId: string,
-	knownRevisions: { [string]: number },
 	log: (message: string) -> (),
 }
 
@@ -84,7 +84,6 @@ function CampaignRepository.new(options: Options): CampaignRepository
 		config = options.config,
 		sleep = options.sleep,
 		sessionId = options.sessionId,
-		knownRevisions = {},
 		log = options.log or function(_message: string) end,
 	}, CampaignRepository)
 end
@@ -120,17 +119,21 @@ function CampaignRepository.read(self: CampaignRepository, userId: number): Read
 		return { ok = false, code = "StorageUnavailable", message = `Could not reach {self.backend.name}.` }
 	end
 	if value == nil then
-		self.knownRevisions[key] = 0
 		return { ok = true, code = "NoSave", message = "No saved campaign.", record = nil }
 	end
 	if type(value) ~= "table" or value.format ~= CampaignSerializer.Format then
-		return { ok = false, code = "InvalidSave", message = "The stored data is not a campaign save." }
+		local revision = if type(value) == "table" and type(value.revision) == "number" then value.revision else 0
+		return { ok = false, code = "InvalidSave", message = "The stored data is not a campaign save.", revision = revision }
 	end
-	self.knownRevisions[key] = if type(value.revision) == "number" then value.revision else 0
 	return { ok = true, code = "Ok", message = "", record = value :: any }
 end
 
-function CampaignRepository.write(self: CampaignRepository, userId: number, record: CampaignSerializer.SaveRecord): WriteResult
+function CampaignRepository.write(
+	self: CampaignRepository,
+	userId: number,
+	record: CampaignSerializer.SaveRecord,
+	expectedRevision: number
+): WriteResult
 	local key = self:slotKey(userId)
 
 	local encodeOk, encoded = pcall(self.codec.encode, record)
@@ -141,15 +144,6 @@ function CampaignRepository.write(self: CampaignRepository, userId: number, reco
 		return { ok = false, code = "InvalidSave", message = `The save is too large ({#encoded} bytes).` }
 	end
 
-	-- A slot never read in this session must be read first so its revision is known.
-	if self.knownRevisions[key] == nil then
-		local readResult = self:read(userId)
-		if not readResult.ok then
-			return { ok = false, code = readResult.code, message = readResult.message }
-		end
-	end
-	local expected = self.knownRevisions[key]
-
 	local conflictRevision: number? = nil
 	local writtenRevision: number? = nil
 	local ok, err = self:withRetries(`write {key}`, function()
@@ -157,9 +151,11 @@ function CampaignRepository.write(self: CampaignRepository, userId: number, reco
 			conflictRevision = nil
 			writtenRevision = nil
 			local currentRevision = if type(current) == "table" and type(current.revision) == "number" then current.revision else 0
-			if currentRevision ~= expected then
+			-- A newer revision of our own is an earlier attempt that landed although it errored.
+			local ours = type(current) == "table" and current.writerSessionId == self.sessionId and currentRevision > expectedRevision
+			if currentRevision ~= expectedRevision and not ours then
 				conflictRevision = currentRevision
-				return nil -- cancel the write: someone else saved since we last read
+				return nil -- cancel the write: the slot is not what the caller expects
 			end
 			local stored = table.clone(record) :: any
 			stored.revision = currentRevision + 1
@@ -175,13 +171,12 @@ function CampaignRepository.write(self: CampaignRepository, userId: number, reco
 		return {
 			ok = false,
 			code = "SaveConflict",
-			message = `The save slot was changed by another server (revision {conflictRevision}). Load it before saving again.`,
+			message = `The save slot was changed by another server (revision {conflictRevision}). Load it, or save again to replace it.`,
 		}
 	end
 	if writtenRevision == nil then
 		return { ok = false, code = "StorageUnavailable", message = "The save was not written." }
 	end
-	self.knownRevisions[key] = writtenRevision
 	return { ok = true, code = "Ok", message = "", revision = writtenRevision }
 end
 

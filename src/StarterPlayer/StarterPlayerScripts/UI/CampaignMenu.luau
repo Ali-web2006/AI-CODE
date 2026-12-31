@@ -3,6 +3,7 @@
 	CampaignMenu — a popover with campaign-level actions: save, load, and (in development builds
 	only) advancing to the next month. It states plainly where saves go: a persistent DataStore,
 	server memory that disappears when the server closes, or nowhere when storage is unavailable.
+	Saving over a save this campaign did not come from asks first.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -98,21 +99,59 @@ function CampaignMenu.mount(parent: Frame, ctx: UIContext.Context, getScale: () 
 		UI.label({ text = CampaignMenu.storageDescription(session), wrap = true, size = Theme.TextSize.Small, color = Colors.InkMuted, order = 2, parent = popover })
 		saveInfoLabel = UI.label({ text = "", wrap = true, size = Theme.TextSize.Small, order = 3, parent = popover })
 
+		-- Shown when the server says an older save is in the way.
+		local replaceBox = UI.create("Frame", {
+			Name = "ReplaceSave",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = 5,
+			Visible = false,
+			Parent = popover,
+		})
+		UI.list(replaceBox, "vertical", 6)
+		local replaceWarning = UI.label({ text = "", wrap = true, size = Theme.TextSize.Small, color = Colors.Negative, order = 1, parent = replaceBox })
+		local function onSaved(result: { [string]: any })
+			if result.code == Protocol.ResultCodes.OverwriteRequired and replaceBox.Parent then
+				replaceWarning.Text = result.message
+				replaceBox.Visible = true
+			else
+				refreshSaveInfo()
+			end
+		end
+		UI.button({
+			text = "Replace old save",
+			variant = "primary",
+			order = 2,
+			parent = replaceBox,
+			onActivated = function()
+				replaceBox.Visible = false
+				ctx.run(Commands.OverwriteSave, nil, "save", onSaved)
+			end,
+		})
+		UI.button({
+			text = "Keep old save",
+			variant = "ghost",
+			order = 3,
+			parent = replaceBox,
+			onActivated = function()
+				replaceBox.Visible = false
+			end,
+		})
+
 		local saveButton = UI.button({
 			text = "Save campaign",
 			variant = "primary",
 			order = 4,
 			parent = popover,
 			onActivated = function()
-				ctx.run(Commands.SaveCampaign, nil, "save", function()
-					refreshSaveInfo()
-				end)
+				ctx.run(Commands.SaveCampaign, nil, "save", onSaved)
 			end,
 		})
 		local loadButton = UI.button({
 			text = "Load last save",
 			variant = "secondary",
-			order = 5,
+			order = 6,
 			parent = popover,
 			onActivated = function()
 				ctx.run(Commands.LoadCampaign, nil, "load")
@@ -133,7 +172,7 @@ function CampaignMenu.mount(parent: Frame, ctx: UIContext.Context, getScale: () 
 			local devButton = UI.button({
 				text = "DEV: advance to next month",
 				variant = "ghost",
-				order = 6,
+				order = 7,
 				parent = popover,
 				onActivated = function()
 					ctx.run(Commands.DebugAdvanceMonth, nil, "devmonth")
@@ -149,7 +188,7 @@ function CampaignMenu.mount(parent: Frame, ctx: UIContext.Context, getScale: () 
 		UI.button({
 			text = "Close",
 			variant = "ghost",
-			order = 7,
+			order = 8,
 			parent = popover,
 			onActivated = function()
 				popover.Visible = false

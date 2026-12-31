@@ -31,6 +31,7 @@ Protocol.Commands = table.freeze({
 	SetPaused = "SetPaused",
 	GetSaveInfo = "GetSaveInfo",
 	SaveCampaign = "SaveCampaign",
+	OverwriteSave = "OverwriteSave",
 	LoadCampaign = "LoadCampaign",
 	DebugAdvanceMonth = "DebugAdvanceMonth",
 	-- Game actions (handled by the CommandProcessor; also used by the AI)
@@ -68,6 +69,7 @@ Protocol.ResultCodes = table.freeze({
 	CampaignNotRunning = "CampaignNotRunning",
 	StorageUnavailable = "StorageUnavailable",
 	SaveConflict = "SaveConflict",
+	OverwriteRequired = "OverwriteRequired",
 	SaveInProgress = "SaveInProgress",
 	NoSave = "NoSave",
 	InvalidSave = "InvalidSave",

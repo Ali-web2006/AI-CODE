@@ -189,6 +189,7 @@ The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and th
 | `DisbandArmy` | `{ armyId }` | leads the army's house |
 | `GetSaveInfo` | none | connected; 3 s cooldown |
 | `SaveCampaign`, `LoadCampaign` | none | host; 10 s cooldown |
+| `OverwriteSave` | none | host; only after a `SaveCampaign` of theirs answered `OverwriteRequired` |
 | `DebugAdvanceMonth` | none | host, development environment only |
 
 Army commands return the result codes `NotEnoughTroops`, `NoPath`, `NotEnoughShips` and
@@ -275,19 +276,31 @@ Save record (schema version 2, `CampaignSerializer`):
     garrison pool above its province's current maximum, or an army's morale or supply above
     `MoraleMax` or `SupplyMax`, is lowered to the maximum with a warning, as
     `Military.processMonth` does in play. Negative or fractional values still fail the load.
-* **Concurrency:** every write uses `UpdateAsync` with an optimistic `revision` check inside the
-  transform. A server that last saw revision 3 cannot overwrite revision 4; it gets `SaveConflict`.
-* **Transient failures:** bounded retries with 1, 2 and 4 second backoff. A request budget check
-  runs before each call. Records over 3.5 MB are refused before writing.
+* **Which slot may be written** (`CampaignHost`): a campaign writes a slot only if it loaded it,
+  saved there before, found it empty, or the host confirmed replacing it (`OverwriteRequired`,
+  then `OverwriteSave`). Reading save information and failed loads give no such claim. A load
+  drops the claims on every other slot.
+* **Concurrency:** every write names the revision it expects and uses `UpdateAsync` to check it
+  inside the transform. A campaign that last saw revision 3 cannot overwrite revision 4; it gets
+  `SaveConflict`, and the next save asks before replacing. A newer revision written by this
+  server itself (an attempt that landed although it errored) is not a conflict.
+* **Transient failures:** up to 3 attempts, 1 and 2 seconds apart. A request budget check runs
+  before each call. Records over 3.5 MB are refused before writing.
 * **Fallback:** if DataStores are unreachable (unpublished place, Studio API access off), a
   clearly labelled in-memory backend is used. It round-trips data through JSON exactly like a
   DataStore, but nothing survives a server restart, and the UI says so.
 * **Saving triggers:**
   * a manual save (host)
   * an autosave every 300 s, if anything changed
-  * a final save in `BindToClose`
+  * the host leaving (into their own slot); if that write cannot happen at once it stays owed,
+    and autosave and shutdown retry it; a load waits until it is written (except the loader's own,
+    which is dropped: they asked for what is stored)
+  * `BindToClose`, after any write in progress, for anything unsaved or owed
 
-  Nothing writes on UI interaction.
+  Nothing writes on UI interaction. A failed autosave, leave or shutdown save raises a
+  `SaveFailed` event, once per kind of failure (again for a newcomer or a new host), and sets
+  `session.saveFailing`, which marks every client's Campaign button until a save or load
+  succeeds.
 * **Loading:** a loaded campaign always starts paused. The host is restored to the house they led.
 
 ## 8. AI

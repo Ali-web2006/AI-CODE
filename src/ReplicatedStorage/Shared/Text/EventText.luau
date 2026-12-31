@@ -83,6 +83,12 @@ function EventText.format(event: { [string]: any }, viewerHouseId: string?): (st
 		return `{data.playerName} has left. The AI governs {houseName(data.houseId, nil)} until they return.`, "info"
 	elseif kind == "CampaignSaved" then
 		return `Campaign saved to {data.backend} on {CalendarDate.format(data.date)}.`, "info"
+	elseif kind == "SaveFailed" then
+		if data.code == "OverwriteRequired" then
+			return "Autosave is off: an older save is in the way. In the Campaign menu, load it to continue it, or save to replace it.",
+				"bad"
+		end
+		return `The campaign was not saved. {data.message}`, "bad"
 	elseif kind == "CampaignLoaded" then
 		return `Campaign loaded: {CalendarDate.format(data.date)}. The clock is paused.`, "info"
 	elseif kind == "ArmyRaised" then

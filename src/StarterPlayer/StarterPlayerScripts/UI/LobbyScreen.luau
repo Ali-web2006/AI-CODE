@@ -217,7 +217,16 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context): UIContext.Pan
 						ctx.run(Commands.LoadCampaign, nil, "lobby-load")
 					end,
 				})
-				if not string.find(saveInfoText, "Last save", 1, true) then
+				if string.find(saveInfoText, "Last save", 1, true) then
+					UI.label({
+						text = "Starting a new campaign leaves that save untouched: autosave stays off until you load it or choose to replace it.",
+						wrap = true,
+						size = Theme.TextSize.Small,
+						color = Colors.InkMuted,
+						order = 5,
+						parent = saveCard,
+					})
+				else
 					UI.setEnabled(loadButton, false, "There is no saved campaign to load.")
 				end
 			end

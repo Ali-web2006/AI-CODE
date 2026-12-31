@@ -331,6 +331,10 @@ function TopBar.mount(parent: Frame, ctx: UIContext.Context, onCampaignMenu: (an
 				renderClock()
 			end
 			holdingsBlock.Visible = not ctx.isCompact()
+			-- A failing save stays marked: its toast is gone after a few seconds.
+			if changes.full or changes.session then
+				menuButton.Text = if store.session.saveFailing then "Not saved!" else "Campaign"
+			end
 		end,
 		setVisible = function(visible)
 			bar.Visible = visible

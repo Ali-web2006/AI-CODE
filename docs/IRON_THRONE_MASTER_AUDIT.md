@@ -32,7 +32,7 @@ defects would hurt real players.
 
 Each was confirmed a second time, by rerunning its probe or reading the code.
 
-1. **Saves can be destroyed or lost.** Starting a new campaign without loading lets the first
+1. **Saves can be destroyed or lost.** *(Fixed in M1; awaiting your Studio check.)* Starting a new campaign without loading lets the first
    autosave replace the previous one. A change of host can write one player's campaign over
    another's. The last player leaving does not save. A failed load is followed by an overwrite.
    Players are told nothing.

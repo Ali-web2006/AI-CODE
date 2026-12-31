@@ -15,7 +15,7 @@ the world feel alive; it needs things to do that matter.
 
 | # | Milestone | Depends on | Replaces in the old plan | Status |
 |---|---|---|---|---|
-| M1 | Save safety | none | | Planned |
+| M1 | Save safety | none | | Implemented and tested; Studio check pending |
 | M2 | Military and economy integrity | M1 | | Planned |
 | M3 | A map that tells the truth | decision D2 | | Planned |
 | M4 | War and consequences (auto-resolved) | M2, M3 | Armies Phase 2 | Planned |
