@@ -71,6 +71,16 @@ triangles, and the client-server code boundary (both share one module cache).
 | M4 war | Multiplayer replica test; war state, contact, resolver determinism, casualties never exceed participants, save and load with a death |
 | M5 living AI | Long all-AI runs with behaviour assertions (wars happen, houses react to threats) |
 
+## Studio results recorded
+
+| What was confirmed | By | Commit |
+|---|---|---|
+| Change house returns to the lobby and another house can be led | Director's recording | `7623343` |
+| Map colours stay under the borders while zooming and dragging | Director | `d3e91c9` |
+
+Not yet confirmed: M1 save safety against real DataStores, tile seams and frame rate, and the
+rest of [TEST_PLAN.md](TEST_PLAN.md) section 3.
+
 ## Studio checks for you
 
 None of [TEST_PLAN.md](TEST_PLAN.md) section 3 has a recorded result. **Until M1 is done, treat any

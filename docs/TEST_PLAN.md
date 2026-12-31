@@ -65,7 +65,7 @@ Test infrastructure:
 | M — Save safety | `m_save_safety.spec.luau` | A new campaign never autosaves or saves over an older save without the host confirming exactly what they were asked about; a change of host never writes into the new host's save; the host's progress is saved as they leave, also when a write is under way or fails while others play on; a write that landed despite an error is not a conflict; late joiners and a new host hear that saving fails; a load is dropped if the host who asked has left, never writes over the save it was asked for, and waits while a departed player's progress cannot be written; neither reading save information nor a failed load allows a newer save to be replaced; a failing autosave is reported once; a change made while a save is written stays unsaved. |
 | N — Server adapters | `n_adapters.spec.luau` | The real services with stand-ins for Roblox: live servers use the production store and Studio the development one; remotes pass caller, command and payload in order and send updates; the heartbeat replicates; the autosave loop saves; shutdown saves whether it runs before or after the player is removed, and waits for a write in progress. |
 
-## 3. Manual Studio procedures (not yet performed)
+## 3. Manual Studio procedures (results: [TEST_COVERAGE.md](TEST_COVERAGE.md#studio-results-recorded))
 
 Setup:
 1. Install Rojo and its Studio plugin.
