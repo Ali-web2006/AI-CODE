@@ -277,7 +277,8 @@ Save record (schema version 2, `CampaignSerializer`):
     garrison pool above its province's current maximum, or an army's morale or supply above
     `MoraleMax` or `SupplyMax`, is lowered to the maximum with a warning, as
     `Military.processMonth` does in play. Negative or fractional values still fail the load.
-* **Which slot may be written** (`CampaignHost`): a campaign writes a slot only if it loaded it,
+* **Which slot may be written** (`CampaignStorage`, whose functions are `CampaignHost`'s save and
+  load methods): a campaign writes a slot only if it loaded it,
   saved there before, found it empty, or the host confirmed replacing it (`OverwriteRequired`,
   then `OverwriteSave`). Reading save information and failed loads give no such claim. A load
   drops the claims on every other slot.
