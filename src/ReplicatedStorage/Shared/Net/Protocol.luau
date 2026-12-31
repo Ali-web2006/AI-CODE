@@ -27,6 +27,7 @@ Protocol.Remotes = table.freeze({
 Protocol.Commands = table.freeze({
 	-- Session / campaign control (handled by CampaignHost)
 	SelectHouse = "SelectHouse",
+	LeaveHouse = "LeaveHouse",
 	SetSpeed = "SetSpeed",
 	SetPaused = "SetPaused",
 	GetSaveInfo = "GetSaveInfo",

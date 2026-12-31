@@ -527,6 +527,7 @@ function UIController.start()
 				inGame = false
 				gameScreen.Visible = false
 				campaignMenu.close()
+				pendingMoveArmyId = nil -- an order begun for the old house must not reach the next
 			end
 			if not lobbyShown then
 				lobbyShown = true

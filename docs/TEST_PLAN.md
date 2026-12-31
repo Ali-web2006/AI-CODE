@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 154 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety and the server adapters (Scenarios A–N below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 156 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety and the server adapters (Scenarios A–N below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -81,6 +81,10 @@ Setup:
    "Lead House Stark" button.
 3. Click it. **Expected:** the game screen appears and the map flies to Winterfell; the top bar shows House
    Stark, "Eddard Stark, 33", 140.0 gold, +17.9 per month, and "1 January 297 AC PAUSED".
+
+4. Open the Campaign menu and click "Change house". **Expected:** the lobby returns, House Stark
+   shows as available, and leading another house opens the game again on its seat. The campaign
+   itself is unchanged and the clock is paused.
 
 ### 3.2 Map and inspection (Scenarios C, K)
 1. Fit the map ([ ]). **Expected:** Westeros fills the map area from top to bottom and matches

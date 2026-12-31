@@ -1688,6 +1688,21 @@ local function regionLookChecks()
 end
 regionLookChecks()
 
+-- Back to the lobby, and lead another house ------------------------------------------------------
+clock.now += 30
+if not findByText("Change house", "TextButton") then
+	click(findByText("Campaign", "TextButton") or findByText("Not saved!", "TextButton"))
+end
+local change = findByText("Change house", "TextButton")
+check(change ~= nil, "the campaign menu offers changing house")
+if change then
+	click(change)
+	check(lobby.Visible and not guiRoot().Root.Game.Visible and store:myHouseId() == nil, "it returns to the lobby")
+	click(findByText("House Lannister", "TextLabel").Parent)
+	click(findByText("Lead House Lannister", "TextButton"))
+	check(store:myHouseId() == "lannister" and guiRoot().Root.Game.Visible, "another house can then be led")
+end
+
 -- Wrap up -----------------------------------------------------------------------------------------
 task.wait(0) -- let spawned threads settle
 for _, line in serverLog do

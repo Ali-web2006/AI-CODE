@@ -189,6 +189,7 @@ The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and th
 | `DisbandArmy` | `{ armyId }` | leads the army's house |
 | `GetSaveInfo` | none | connected; 3 s cooldown |
 | `SaveCampaign`, `LoadCampaign` | none | host; 10 s cooldown |
+| `LeaveHouse` | none | host who leads a house; returns them to the lobby and the AI governs the house |
 | `OverwriteSave` | none | host; only after a `SaveCampaign` of theirs answered `OverwriteRequired` |
 | `DebugAdvanceMonth` | none | host, development environment only |
 

@@ -75,6 +75,7 @@ export type ReplicationMessage = {
 -- Payload schemas for session commands (game command schemas live with their commands).
 local SESSION_SCHEMAS: { [string]: PayloadSchema.Schema } = {
 	[Commands.SelectHouse] = { houseId = "id" },
+	[Commands.LeaveHouse] = {},
 	[Commands.SetSpeed] = { speed = "speed" },
 	[Commands.SetPaused] = { paused = "boolean" },
 	[Commands.GetSaveInfo] = {},
@@ -368,6 +369,26 @@ function CampaignHost.handleSelectHouse(self: CampaignHost, userId: number, payl
 	SimContext.emitEvent(self.sim:context(), "HouseClaimed", "normal", nil, { houseId = payload.houseId, playerName = session.name })
 	self.sim.journal:markSession()
 	return ok(`You now lead {houseName}.`, { houseId = payload.houseId })
+end
+
+-- Gives the player's house up and returns them to the lobby; the AI governs it from then on. Only
+-- the host may, so that a guest cannot hop from house to house spending each one's gold and men.
+function CampaignHost.handleLeaveHouse(self: CampaignHost, userId: number): Result
+	local houseId = self.sessions:houseOf(userId)
+	if not houseId then
+		return reject(Codes.NoHouse, "You do not lead a house.")
+	end
+	if not self.sessions:isHost(userId) then
+		return reject(Codes.NotAuthorized, "Only the host may change house in a shared campaign.")
+	end
+	local session = self.sessions:session(userId) :: SessionRegistry.Session
+	self.sessions:release(userId)
+	SimContext.emitEvent(self.sim:context(), "HouseReleased", "normal", nil, { houseId = houseId, playerName = session.name })
+	if self.sessions:claimedCount() == 0 then
+		self.sim:setPaused(true)
+	end
+	self.sim.journal:markSession()
+	return ok(`You no longer lead {Content.houses[houseId].name}.`)
 end
 
 function CampaignHost.handleSetPaused(self: CampaignHost, userId: number, payload: any): Result
@@ -715,6 +736,8 @@ end
 function CampaignHost.dispatch(self: CampaignHost, userId: number, commandName: string, payload: any): Result
 	if commandName == Commands.SelectHouse then
 		return self:handleSelectHouse(userId, payload)
+	elseif commandName == Commands.LeaveHouse then
+		return self:handleLeaveHouse(userId)
 	elseif commandName == Commands.SetPaused then
 		return self:handleSetPaused(userId, payload)
 	elseif commandName == Commands.SetSpeed then

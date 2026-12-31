@@ -79,6 +79,8 @@ function EventText.format(event: { [string]: any }, viewerHouseId: string?): (st
 		return `{houseName(data.actorHouseId, viewerHouseId)} courted {houseName(data.targetHouseId, viewerHouseId)} (relations now {data.score}).`, "quiet"
 	elseif kind == "HouseClaimed" then
 		return `{data.playerName} now leads {houseName(data.houseId, nil)}.`, "info"
+	elseif kind == "HouseReleased" then
+		return `{data.playerName} no longer leads {houseName(data.houseId, nil)}. The AI governs it.`, "info"
 	elseif kind == "PlayerLeft" then
 		return `{data.playerName} has left. The AI governs {houseName(data.houseId, nil)} until they return.`, "info"
 	elseif kind == "CampaignSaved" then

@@ -34,6 +34,37 @@ return function(t)
 		expect.equal(host.sessions:controllerOf("lannister"), nil, "lannister remains unclaimed")
 	end)
 
+	t.test("the host can return to the lobby and lead another house", function()
+		local host = fx.newHost()
+		host:playerJoined(1, "Alys")
+		host:handleRequest(1, Commands.SelectHouse, { houseId = "stark" })
+		expect.result(host:handleRequest(1, Commands.SetPaused, { paused = false }), Codes.Ok)
+		host:collectReplication(true)
+
+		expect.result(host:handleRequest(1, Commands.LeaveHouse, nil), Codes.Ok)
+		expect.equal(host.sessions:houseOf(1), nil)
+		expect.equal(host.sessions:controllerOf("stark"), nil, "Stark is free again")
+		expect.falsy(host.sessions:isReserved("stark"), "and not held back")
+		expect.truthy(host.sim.state.clock.paused, "nobody leads a house: the clock stops")
+		local kinds = {}
+		for _, event in host:collectReplication(true)[1].payload.events or {} do
+			table.insert(kinds, event.kind)
+		end
+		expect.contains(kinds, "HouseReleased")
+		expect.equal(host:syncPayload(1).session.houseId, nil)
+		expect.result(host:handleRequest(1, Commands.SelectHouse, { houseId = "lannister" }), Codes.Ok)
+	end)
+
+	t.test("only the host may give a house up", function()
+		local host = fx.newHost()
+		host:playerJoined(1, "Alys")
+		host:playerJoined(2, "Bran")
+		expect.result(host:handleRequest(1, Commands.LeaveHouse, nil), Codes.NoHouse)
+		host:handleRequest(2, Commands.SelectHouse, { houseId = "lannister" })
+		expect.result(host:handleRequest(2, Commands.LeaveHouse, nil), Codes.NotAuthorized)
+		expect.equal(host.sessions:houseOf(2), "lannister")
+	end)
+
 	t.test("a player cannot claim a house another player leads", function()
 		local host = fx.newHost()
 		host:playerJoined(1, "Alys")

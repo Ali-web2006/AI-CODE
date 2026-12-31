@@ -1,7 +1,7 @@
 --!strict
 --[[
-	CampaignMenu — a popover with campaign-level actions: save, load, and (in development builds
-	only) advancing to the next month. It states plainly where saves go: a persistent DataStore,
+	CampaignMenu — a popover with campaign-level actions: save, load, changing house, and (in
+	development builds only) advancing to the next month. It states plainly where saves go: a persistent DataStore,
 	server memory that disappears when the server closes, or nowhere when storage is unavailable.
 	Saving over a save this campaign did not come from asks first.
 ]]
@@ -168,11 +168,27 @@ function CampaignMenu.mount(parent: Frame, ctx: UIContext.Context, getScale: () 
 			Tooltip.setText(loadButton, "Replaces the running campaign for every player with your last save.")
 		end
 
+		local houseButton = UI.button({
+			text = "Change house",
+			variant = "secondary",
+			order = 7,
+			parent = popover,
+			onActivated = function()
+				popover.Visible = false
+				ctx.run(Commands.LeaveHouse, nil, "leave-house")
+			end,
+		})
+		if isHost then
+			Tooltip.setText(houseButton, "Back to the house list. The AI governs your house; the campaign carries on as it is.")
+		else
+			UI.setEnabled(houseButton, false, "Only the host can change house in a shared campaign.")
+		end
+
 		if session.environment == "development" then
 			local devButton = UI.button({
 				text = "DEV: advance to next month",
 				variant = "ghost",
-				order = 7,
+				order = 8,
 				parent = popover,
 				onActivated = function()
 					ctx.run(Commands.DebugAdvanceMonth, nil, "devmonth")
@@ -188,7 +204,7 @@ function CampaignMenu.mount(parent: Frame, ctx: UIContext.Context, getScale: () 
 		UI.button({
 			text = "Close",
 			variant = "ghost",
-			order = 8,
+			order = 9,
 			parent = popover,
 			onActivated = function()
 				popover.Visible = false
