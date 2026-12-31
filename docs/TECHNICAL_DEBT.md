@@ -24,7 +24,7 @@ player and runs `BindToClose`. Still open, by design: if DataStores are down at 
 falls back to memory, which the interface states.
 
 ### TD-2 Unlimited manpower and free debt (M2)
-**Fixed in M2 and covered by tests; awaiting the Studio check.** The old behaviour:
+**Fixed in M2, covered by tests and passed in Studio.** The old behaviour:
 
 `Military.processMonth` refills a province's levies without counting the men already under arms
 (`Simulation/Military.luau:972-996`), raising never checks gold (`checkRaiseArmy`), and merging
