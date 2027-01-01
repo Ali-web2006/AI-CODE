@@ -120,6 +120,45 @@ function EventText.format(event: { [string]: any }, viewerHouseId: string?): (st
 		return `Armies joined the {armyName(data)}: {EventText.troops(data.troops)} men now march together.`, "quiet"
 	elseif kind == "ArmyDisbanded" then
 		return `The {armyName(data)} was disbanded: {EventText.menReturned(data.returned, data.troops)}`, "quiet"
+	elseif kind == "WarDeclared" then
+		local attacker, defender = houseName(data.attackerHouseId, viewerHouseId), houseName(data.defenderHouseId, viewerHouseId)
+		local tone = if data.defenderHouseId == viewerHouseId then "bad" else "info"
+		return `War: {attacker} against {defender} for {provinceName(data.provinceId)}.`, tone
+	elseif kind == "PeaceOffered" then
+		return `{houseName(data.houseId, viewerHouseId)} offers a white peace to {houseName(data.targetHouseId, viewerHouseId)}.`, "info"
+	elseif kind == "PeaceMade" then
+		local text = `Peace between {houseName(data.attackerHouseId, viewerHouseId)} and {houseName(data.defenderHouseId, viewerHouseId)}`
+		if data.provinceId then
+			text ..= `: {provinceName(data.provinceId)} passes to {houseName(data.winnerHouseId, viewerHouseId)}`
+		elseif data.winnerHouseId and (data.gold or 0) > 0 then
+			text ..= `: {houseName(data.winnerHouseId, viewerHouseId)} receives {gold(data.gold)} gold`
+		else
+			text ..= ", as things were"
+		end
+		local tone = if data.winnerHouseId == viewerHouseId then "good" else "info"
+		return text .. ".", tone
+	elseif kind == "BattleBegan" then
+		return `Battle at {provinceName(data.provinceId)}: {houseName(data.attackerHouseId, viewerHouseId)} against {houseName(data.defenderHouseId, viewerHouseId)}.`,
+			"info"
+	elseif kind == "BattleEnded" then
+		local tone = if data.winnerHouseId == viewerHouseId then "good" else "info"
+		if viewerHouseId and data.winnerHouseId and data.winnerHouseId ~= viewerHouseId
+			and (data.attackerHouseId == viewerHouseId or data.defenderHouseId == viewerHouseId) then
+			tone = "bad"
+		end
+		local result = if data.winnerHouseId then `{houseName(data.winnerHouseId, viewerHouseId)} holds the field` else "neither side holds the field"
+		return `The battle at {provinceName(data.provinceId)} is over: {result}. Losses: {EventText.troops(data.attackerLost)} and {EventText.troops(data.defenderLost)}.`,
+			tone
+	elseif kind == "ArmyDestroyed" then
+		return `The {armyName(data)} was destroyed at {provinceName(data.provinceId)}.`, if data.houseId == viewerHouseId then "bad" else "info"
+	elseif kind == "CommanderSlain" then
+		return `{data.name or "A commander"} of {houseName(data.houseId, viewerHouseId)} fell at {provinceName(data.provinceId)}.`,
+			if data.houseId == viewerHouseId then "bad" else "info"
+	elseif kind == "ProvinceOccupied" then
+		return `{provinceName(data.provinceId)} has fallen to {houseName(data.houseId, viewerHouseId)}.`,
+			if data.houseId == viewerHouseId then "good" else "info"
+	elseif kind == "ProvinceLiberated" then
+		return `{provinceName(data.provinceId)} is free again.`, if data.houseId == viewerHouseId then "good" else "info"
 	elseif kind == "ArmyUnpaid" then
 		return `Your treasury is in debt: {EventText.troops(data.troops)} unpaid men have deserted your armies.`, "bad"
 	elseif kind == "ArmyStarving" then

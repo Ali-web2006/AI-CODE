@@ -48,6 +48,8 @@ Protocol.Commands = table.freeze({
 	SplitArmy = "SplitArmy",
 	MergeArmies = "MergeArmies",
 	DisbandArmy = "DisbandArmy",
+	DeclareWar = "DeclareWar",
+	OfferPeace = "OfferPeace",
 })
 
 Protocol.ResultCodes = table.freeze({

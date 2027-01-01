@@ -13,6 +13,7 @@ local Content = require(ReplicatedStorage.Shared.Data.Content)
 local DiplomacyRules = require(ReplicatedStorage.Shared.Rules.DiplomacyRules)
 local EconomyRules = require(ReplicatedStorage.Shared.Rules.EconomyRules)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local CampaignState = require(script.Parent.CampaignState)
 local SimContext = require(script.Parent.SimContext)
 
@@ -52,6 +53,9 @@ function Diplomacy.checkImproveRelations(sim: SimContext, actorHouseId: string, 
 		return { ok = false, code = Codes.InvalidTarget, message = "No diplomatic channel exists with that house." }
 	end
 	local targetName = Content.houses[targetHouseId].name
+	if WarRules.atWar(state.wars, actorHouseId, targetHouseId) then
+		return { ok = false, code = Codes.InvalidTarget, message = `{targetName} take no envoys: you are at war.` }
+	end
 	if relation.score >= sim.config.Diplomacy.MaxRelation then
 		return { ok = false, code = Codes.MaxRelation, message = `Relations with {targetName} cannot improve further.` }
 	end
@@ -124,7 +128,8 @@ function Diplomacy.processMonth(sim: SimContext, monthIndex: number)
 	local state = sim.state
 	local nextMonth = monthIndex + 1
 	for key, relation in state.relations do
-		local drifted = DiplomacyRules.drift(relation.score, relation.baseline, sim.config.Diplomacy)
+		-- Enemies do not drift back towards friendship while the war lasts.
+		local drifted = if state.wars[key] then relation.score else DiplomacyRules.drift(relation.score, relation.baseline, sim.config.Diplomacy)
 		local changed = drifted ~= relation.score
 		relation.score = drifted
 		for houseId, availableFrom in relation.cooldowns do

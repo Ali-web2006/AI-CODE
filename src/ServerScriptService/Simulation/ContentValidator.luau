@@ -105,7 +105,7 @@ end
 
 local function validateTerrains(report: Report, idx: { [string]: { [string]: any } })
 	for id, terrain in idx.terrains do
-		validateNumbers(report, `terrain '{id}'`, terrain, { "movementCost", "manpower", "supplyDrain" }, { "shipsPerDevelopment" })
+		validateNumbers(report, `terrain '{id}'`, terrain, { "movementCost", "manpower", "supplyDrain", "defense" }, { "shipsPerDevelopment" })
 	end
 end
 

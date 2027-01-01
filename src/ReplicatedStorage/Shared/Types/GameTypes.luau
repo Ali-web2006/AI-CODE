@@ -37,6 +37,7 @@ export type TerrainDefinition = {
 	shipsPerDevelopment: number,
 	-- Multiplier on the supply an army loses while foraging in hostile country of this terrain.
 	supplyDrain: number,
+	defense: number,
 	color: RGB,
 }
 
@@ -344,6 +345,33 @@ export type RelationState = {
 	cooldowns: { [string]: number },
 }
 
+-- A war between two realm heads, kept under their relation key.
+export type WarState = {
+	key: string,
+	attacker: string,
+	defender: string,
+	goalProvinceId: string,
+	startDay: number,
+	-- From battles, in the attacker's favour when positive.
+	battleScore: number,
+	-- Realm head -> the peace it has offered ("white").
+	offers: { [string]: string },
+}
+
+-- A battle under way in a province, between the standing armies of two realms.
+export type BattleState = {
+	attacker: string,
+	defender: string,
+	startDay: number,
+	attackerLost: number,
+	defenderLost: number,
+}
+
+export type SiegeState = {
+	realmId: string,
+	progress: number, -- 0..1000
+}
+
 export type ClockState = {
 	date: Date,
 	speed: number,
@@ -366,6 +394,11 @@ export type CampaignState = {
 	armies: { [string]: ArmyState },
 	-- Serial of the next army id ("army_<serial>"); only ever grows, so ids are never reused.
 	nextArmySerial: number,
+	wars: { [string]: WarState },
+	-- Relation key -> the day number the truce ends.
+	truces: { [string]: number },
+	battles: { [string]: BattleState },
+	sieges: { [string]: SiegeState },
 }
 
 -- Commands & events -------------------------------------------------------------------------

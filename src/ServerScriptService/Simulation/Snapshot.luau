@@ -212,6 +212,10 @@ function Snapshot.campaignFull(sim: SimContext, _viewerHouseId: string?): { [str
 		relations = relations,
 		characters = characters,
 		armies = armies,
+		wars = TableUtil.deepCopy(state.wars),
+		truces = table.clone(state.truces),
+		battles = TableUtil.deepCopy(state.battles),
+		sieges = TableUtil.deepCopy(state.sieges),
 	}
 end
 
@@ -223,6 +227,13 @@ function Snapshot.campaignDelta(sim: SimContext, changes: ChangeJournal.Changes,
 	local any = false
 	if changes.clock then
 		delta.clock = Snapshot.clockView(state)
+		any = true
+	end
+	if changes.war then
+		delta.wars = TableUtil.deepCopy(state.wars)
+		delta.truces = table.clone(state.truces)
+		delta.battles = TableUtil.deepCopy(state.battles)
+		delta.sieges = TableUtil.deepCopy(state.sieges)
 		any = true
 	end
 	local function collect(field: string, dirty: { [string]: boolean }, build: (id: string) -> { [string]: any }?)

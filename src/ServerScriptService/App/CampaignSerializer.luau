@@ -42,6 +42,7 @@
 	          exist in schema 1: they load full at the saved development, without a warning.
 	  2 -> 3  six march routes joining land that does not touch were removed: a saved march over one
 	          stops before it.
+	  3 -> 4  adds wars, truces, battles and sieges (none).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -111,6 +112,12 @@ MIGRATIONS[2] = function(campaign: { [string]: any }): { [string]: any }
 			end
 		end
 	end
+	return campaign
+end
+
+-- Schema 3 -> 4: before the wars, everyone was at peace.
+MIGRATIONS[3] = function(campaign: { [string]: any }): { [string]: any }
+	campaign.wars, campaign.truces, campaign.battles, campaign.sieges = {}, {}, {}, {}
 	return campaign
 end
 
@@ -250,6 +257,10 @@ function CampaignSerializer.serialize(state: GameTypes.CampaignState, savedAt: n
 			characters = characters,
 			relations = relations,
 			armies = armies,
+			wars = TableUtil.deepCopy(state.wars),
+			truces = table.clone(state.truces),
+			battles = TableUtil.deepCopy(state.battles),
+			sieges = TableUtil.deepCopy(state.sieges),
 		},
 	}
 end
@@ -637,6 +648,74 @@ function CampaignSerializer.deserialize(record: any, config: Config): Deserializ
 	end
 	state.armies = armies
 	state.nextArmySerial = campaign.nextArmySerial
+
+	-- Wars and all that goes with them. Only the types are checked here; that they name real
+	-- realms and provinces is left to StateInvariants.
+	local function readTable(field: string, read: (key: string, data: any) -> any): { [string]: any }?
+		if type(campaign[field]) ~= "table" then
+			table.insert(errors, `{field} are missing`)
+			return nil
+		end
+		local out = {}
+		for key, data in campaign[field] do
+			local entry = if type(key) == "string" then read(key, data) else nil
+			if entry == nil then
+				table.insert(errors, `{field} entry '{tostring(key)}' is malformed`)
+				return nil
+			end
+			out[key] = entry
+		end
+		return out
+	end
+	local wars = readTable("wars", function(key, data)
+		if type(data) ~= "table" or type(data.attacker) ~= "string" or type(data.defender) ~= "string"
+			or type(data.goalProvinceId) ~= "string" or not isInteger(data.startDay) or not isInteger(data.battleScore)
+			or type(data.offers) ~= "table" then
+			return nil
+		end
+		local offers = {}
+		for houseId, terms in data.offers do
+			if type(houseId) ~= "string" or terms ~= "white" then
+				return nil
+			end
+			offers[houseId] = terms
+		end
+		return {
+			key = key,
+			attacker = data.attacker,
+			defender = data.defender,
+			goalProvinceId = data.goalProvinceId,
+			startDay = data.startDay,
+			battleScore = data.battleScore,
+			offers = offers,
+		}
+	end)
+	local truces = readTable("truces", function(_, data)
+		return if isInteger(data) then data else nil
+	end)
+	local battles = readTable("battles", function(_, data)
+		if type(data) ~= "table" or type(data.attacker) ~= "string" or type(data.defender) ~= "string"
+			or not isInteger(data.startDay) or not isInteger(data.attackerLost) or not isInteger(data.defenderLost) then
+			return nil
+		end
+		return {
+			attacker = data.attacker,
+			defender = data.defender,
+			startDay = data.startDay,
+			attackerLost = data.attackerLost,
+			defenderLost = data.defenderLost,
+		}
+	end)
+	local sieges = readTable("sieges", function(_, data)
+		if type(data) ~= "table" or type(data.realmId) ~= "string" or not isInteger(data.progress) then
+			return nil
+		end
+		return { realmId = data.realmId, progress = data.progress }
+	end)
+	if not (wars and truces and battles and sieges) then
+		return { ok = false, state = nil, errors = errors, warnings = warnings }
+	end
+	state.wars, state.truces, state.battles, state.sieges = wars :: any, truces :: any, battles :: any, sieges :: any
 
 	local violations = StateInvariants.check(state, config)
 	if #violations > 0 then

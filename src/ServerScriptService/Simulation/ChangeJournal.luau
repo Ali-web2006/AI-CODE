@@ -26,6 +26,8 @@ export type Changes = {
 	characters: { [string]: boolean },
 	armies: { [string]: boolean },
 	removedArmies: { [string]: boolean },
+	-- Wars, truces, battles and sieges travel together, whole.
+	war: boolean,
 	events: { GameTypes.GameEvent },
 }
 
@@ -40,6 +42,7 @@ local function empty(): Changes
 		characters = {},
 		armies = {},
 		removedArmies = {},
+		war = false,
 		events = {},
 	}
 end
@@ -92,6 +95,10 @@ function ChangeJournal.markArmyRemoved(self: ChangeJournal, armyId: string)
 	self.changes.removedArmies[armyId] = true
 end
 
+function ChangeJournal.markWar(self: ChangeJournal)
+	self.changes.war = true
+end
+
 function ChangeJournal.pushEvent(self: ChangeJournal, event: GameTypes.GameEvent)
 	table.insert(self.changes.events, event)
 end
@@ -107,6 +114,7 @@ function ChangeJournal.hasChanges(self: ChangeJournal): boolean
 		or next(c.characters) ~= nil
 		or next(c.armies) ~= nil
 		or next(c.removedArmies) ~= nil
+		or c.war
 		or #c.events > 0
 end
 

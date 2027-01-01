@@ -13,6 +13,7 @@ local CalendarDate = require(ReplicatedStorage.Shared.Util.CalendarDate)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local DeterministicRng = require(ReplicatedStorage.Shared.Util.DeterministicRng)
 local DiplomacyRules = require(ReplicatedStorage.Shared.Rules.DiplomacyRules)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local GameTypes = require(ReplicatedStorage.Shared.Types.GameTypes)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
 local TableUtil = require(ReplicatedStorage.Shared.Util.TableUtil)
@@ -159,6 +160,45 @@ function StateInvariants.checkArmies(state: GameTypes.CampaignState, config: Inv
 	end
 end
 
+-- Wars join two realm heads under their own key; battles and sieges name real ground and realms.
+local function checkWars(state: GameTypes.CampaignState, fail: (message: string) -> ())
+	if type(state.wars) ~= "table" or type(state.truces) ~= "table" or type(state.battles) ~= "table" or type(state.sieges) ~= "table" then
+		fail("wars are missing")
+		return
+	end
+	local function head(houseId: string): boolean
+		return state.houses[houseId] ~= nil and WarRules.realmOf(houseId) == houseId
+	end
+	for key, war in state.wars do
+		local where = `war '{key}'`
+		if not head(war.attacker) or not head(war.defender) or war.key ~= key or WarRules.key(war.attacker, war.defender) ~= key then
+			fail(`{where}: is not between the two realms of its key`)
+		end
+		if not Content.provinces[war.goalProvinceId] then
+			fail(`{where}: goal '{war.goalProvinceId}' is not a province`)
+		end
+		if not isInteger(war.startDay) or not isInteger(war.battleScore) then
+			fail(`{where}: numbers are invalid`)
+		end
+	end
+	for key, day in state.truces do
+		if not state.relations[key] or not isInteger(day) then
+			fail(`truce '{key}' is invalid`)
+		end
+	end
+	for provinceId, battle in state.battles do
+		if not Content.provinces[provinceId] or not head(battle.attacker) or not head(battle.defender) then
+			fail(`battle at '{provinceId}' is invalid`)
+		end
+	end
+	for provinceId, siege in state.sieges do
+		if not Content.provinces[provinceId] or not head(siege.realmId) or not isInteger(siege.progress)
+			or siege.progress < 0 or siege.progress > 1000 then
+			fail(`siege of '{provinceId}' is invalid`)
+		end
+	end
+end
+
 function StateInvariants.check(state: GameTypes.CampaignState, config: InvariantConfig): { string }
 	local violations: { string } = {}
 	local function fail(message: string)
@@ -222,6 +262,8 @@ function StateInvariants.check(state: GameTypes.CampaignState, config: Invariant
 			fail(`{where}: ai schedule is invalid`)
 		end
 	end
+
+	checkWars(state, fail)
 
 	for _, provinceId in Content.provinceIds do
 		local province = state.provinces[provinceId]

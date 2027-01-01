@@ -37,6 +37,7 @@ local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
 local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local TableUtil = require(ReplicatedStorage.Shared.Util.TableUtil)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local CampaignState = require(script.Parent.CampaignState)
 local SimContext = require(script.Parent.SimContext)
 
@@ -82,10 +83,11 @@ local function men(count: number): string
 	return EventText.troops(count)
 end
 
--- The house controls the ground: its own unoccupied land, or land it occupies. Armies resupply there.
+-- The house controls the ground: its own unoccupied land, or land its realm occupies. Armies
+-- resupply there.
 local function controls(province: ProvinceState, houseId: string): boolean
 	if province.occupierHouseId ~= nil then
-		return province.occupierHouseId == houseId
+		return WarRules.realmOf(province.occupierHouseId) == WarRules.realmOf(houseId)
 	end
 	return province.ownerHouseId == houseId
 end
@@ -100,6 +102,19 @@ end
 -- No orders: an empty route.
 function Military.isIdle(army: ArmyState): boolean
 	return #army.route == 0
+end
+
+-- Standing (not on a leg) in a province where an army of an enemy realm stands too.
+function Military.engaged(sim: SimContext, army: ArmyState): boolean
+	if army.legStartDay ~= nil then
+		return false
+	end
+	for _, other in sim.state.armies do
+		if other.locationId == army.locationId and other.legStartDay == nil and WarRules.atWar(sim.state.wars, army.houseId, other.houseId) then
+			return true
+		end
+	end
+	return false
 end
 
 -- Ships --------------------------------------------------------------------------------------
@@ -190,6 +205,14 @@ local function houseCheck(sim: SimContext, houseId: string): MilitaryCheck?
 	return nil
 end
 
+-- An army face to face with an enemy may only stand and fight.
+local function engagedCheck(sim: SimContext, army: ArmyState): MilitaryCheck?
+	if Military.engaged(sim, army) then
+		return reject(Codes.InvalidTarget, `The {MilitaryRules.armyName(army)} is locked in battle.`)
+	end
+	return nil
+end
+
 -- The army, when it exists and belongs to the house; otherwise the rejection.
 local function ownArmy(sim: SimContext, houseId: string, armyId: string): (ArmyState?, MilitaryCheck?)
 	local army = sim.state.armies[armyId]
@@ -275,7 +298,7 @@ end
 	mark it; callers do.
 ]]
 function Military.tryDepart(sim: SimContext, army: ArmyState, dayNumber: number): boolean
-	if #army.route == 0 or army.legStartDay ~= nil then
+	if #army.route == 0 or army.legStartDay ~= nil or Military.engaged(sim, army) then
 		return false
 	end
 	local config = sim.config.Military
@@ -355,6 +378,9 @@ function Military.checkRaiseArmy(sim: SimContext, houseId: string, provinceId: s
 	end
 	if not MilitaryRules.holds(province, houseId) then
 		return reject(Codes.NotOwner, `{definition.name} is occupied; its levies cannot be raised.`)
+	end
+	if state.sieges[provinceId] then
+		return reject(Codes.InvalidTarget, `{definition.name} is under siege; its levies cannot get out.`)
 	end
 	local debt = debtCheck(sim, houseId)
 	if debt then
@@ -443,7 +469,7 @@ function Military.checkRaiseAllLevies(sim: SimContext, houseId: string, rallyPro
 	local anyLevies = false
 	for _, provinceId in order do
 		local province = state.provinces[provinceId]
-		if MilitaryRules.holds(province, houseId) and province.levies >= config.MinArmySize then
+		if MilitaryRules.holds(province, houseId) and not state.sieges[provinceId] and province.levies >= config.MinArmySize then
 			anyLevies = true
 			local route: { string }? = {}
 			if provinceId ~= rallyProvinceId then
@@ -540,6 +566,10 @@ function Military.checkMoveArmy(sim: SimContext, houseId: string, armyId: string
 	local definition = Content.provinces[provinceId]
 	if not definition or not state.provinces[provinceId] then
 		return reject(Codes.NotFound, "That province does not exist.")
+	end
+	local locked = engagedCheck(sim, army)
+	if locked then
+		return locked
 	end
 	local name = MilitaryRules.armyName(army)
 	-- An army waiting for ships still stands where it is: sending it there is no march (Stop
@@ -664,6 +694,10 @@ function Military.checkSplitArmy(sim: SimContext, houseId: string, armyId: strin
 	if not army then
 		return armyProblem :: MilitaryCheck
 	end
+	local locked = engagedCheck(sim, army)
+	if locked then
+		return locked
+	end
 	local name = MilitaryRules.armyName(army)
 	if not Military.isIdle(army) then
 		return reject(Codes.InvalidTarget, `The {name} cannot divide while it has orders to march.`)
@@ -747,6 +781,10 @@ function Military.checkMergeArmies(sim: SimContext, houseId: string, armyId: str
 	if army.id == target.id then
 		return reject(Codes.InvalidTarget, "An army cannot merge with itself.")
 	end
+	local locked = engagedCheck(sim, army)
+	if locked then
+		return locked
+	end
 	if not Military.isIdle(army) or not Military.isIdle(target) then
 		return reject(Codes.InvalidTarget, "Only armies without marching orders can merge.")
 	end
@@ -787,6 +825,10 @@ function Military.checkDisbandArmy(sim: SimContext, houseId: string, armyId: str
 	local army, armyProblem = ownArmy(sim, houseId, armyId)
 	if not army then
 		return armyProblem :: MilitaryCheck
+	end
+	local locked = engagedCheck(sim, army)
+	if locked then
+		return locked
 	end
 	return { ok = true, code = Codes.Ok, message = "" }
 end
@@ -841,14 +883,12 @@ local function gatherTarget(state: GameTypes.CampaignState, army: ArmyState): Ar
 	return nil
 end
 
--- Arrival at the end of a leg, then departure on the next one.
-local function advanceArmy(sim: SimContext, army: ArmyState, dayNumber: number)
-	local changed = false
+-- Arrival at the end of a leg.
+local function arriveArmy(sim: SimContext, army: ArmyState, dayNumber: number)
 	if army.legEndDay ~= nil and army.legEndDay <= dayNumber then
 		army.locationId = table.remove(army.route, 1) :: string
 		army.legStartDay = nil
 		army.legEndDay = nil
-		changed = true
 		if #army.route == 0 then
 			local gather = army.gather
 			army.gather = false
@@ -864,11 +904,6 @@ local function advanceArmy(sim: SimContext, army: ArmyState, dayNumber: number)
 				provinceId = army.locationId,
 			})
 		end
-	end
-	if #army.route > 0 and army.legStartDay == nil and Military.tryDepart(sim, army, dayNumber) then
-		changed = true
-	end
-	if changed then
 		markArmy(sim, army)
 	end
 end
@@ -941,11 +976,18 @@ end
 ]]
 function Military.processDay(sim: SimContext, dayNumber: number)
 	local state = sim.state
+	-- Every arrival first, then every departure: armies that reach a province on the same day meet.
 	for _, armyId in TableUtil.sortedKeys(state.armies) do
 		local army = state.armies[armyId]
 		-- An army may have merged into another earlier in this pass.
 		if army ~= nil and #army.route > 0 then
-			advanceArmy(sim, army, dayNumber)
+			arriveArmy(sim, army, dayNumber)
+		end
+	end
+	for _, armyId in TableUtil.sortedKeys(state.armies) do
+		local army = state.armies[armyId]
+		if #army.route > 0 and army.legStartDay == nil and Military.tryDepart(sim, army, dayNumber) then
+			markArmy(sim, army)
 		end
 	end
 	for _, armyId in TableUtil.sortedKeys(state.armies) do
@@ -982,7 +1024,7 @@ local function refillPools(sim: SimContext)
 			local levies = math.min(province.levies, leviesMax)
 			local garrison = math.min(province.garrisonTroops, garrisonMax)
 			local houseId = province.ownerHouseId
-			if MilitaryRules.holds(province, houseId) then
+			if MilitaryRules.holds(province, houseId) and not state.sieges[provinceId] then
 				garrison = math.min(garrisonMax, garrison + ceilWhole(garrisonMax * config.GarrisonReplenishPerMonth))
 				room[houseId] = (room[houseId] or 0) + leviesMax - levies
 				local ask = math.min(leviesMax - levies, ceilWhole(leviesMax * config.LevyReplenishPerMonth))

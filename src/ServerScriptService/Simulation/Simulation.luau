@@ -31,6 +31,7 @@ local Economy = require(script.Parent.Economy)
 local GameClock = require(script.Parent.GameClock)
 local Military = require(script.Parent.Military)
 local SimContext = require(script.Parent.SimContext)
+local War = require(script.Parent.War)
 
 type SystemFn = (sim: SimContext.SimContext, index: number) -> ()
 type System = { name: string, run: SystemFn }
@@ -69,9 +70,10 @@ function Simulation.new(options: Options): Simulation
 			return false
 		end,
 		clock = GameClock.new(options.config.Clock),
-		-- Military runs first every day; later phases add scheme progress and battles after it.
+		-- Armies move first, then meet: battles and sieges.
 		dailySystems = {
 			{ name = "Military", run = Military.processDay },
+			{ name = "War", run = War.processDay },
 		},
 		monthlySystems = {
 			{ name = "Economy", run = Economy.processMonth },

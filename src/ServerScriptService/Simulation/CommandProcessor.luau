@@ -39,6 +39,8 @@ local commandModules = {
 	script.Parent.Commands.SplitArmy,
 	script.Parent.Commands.MergeArmies,
 	script.Parent.Commands.DisbandArmy,
+	script.Parent.Commands.DeclareWar,
+	script.Parent.Commands.OfferPeace,
 }
 for _, module in commandModules do
 	local definition = require(module) :: CommandTypes.CommandDefinition

@@ -199,7 +199,7 @@ return function(t)
 		expect.deepEqual(result.state.armies.army_1.route, {})
 		expect.equal(result.state.armies.army_1.legStartDay, nil)
 		expect.equal(result.state.armies.army_1.locationId, "riverrun")
-		expect.equal(sim.config.SchemaVersion, 3)
+		expect.truthy(sim.config.SchemaVersion >= 3)
 	end)
 
 	t.test("a save loads after a retune lowered the pool, morale and supply maximums", function()

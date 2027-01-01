@@ -157,6 +157,10 @@ function CampaignState.createFromBookmark(bookmark: GameTypes.BookmarkDefinition
 		relations = relations,
 		armies = {},
 		nextArmySerial = 1,
+		wars = {},
+		truces = {},
+		battles = {},
+		sieges = {},
 	}
 end
 

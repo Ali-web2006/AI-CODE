@@ -14,7 +14,9 @@ local GameConfig = {}
 
 -- Increment when the meaning of persisted campaign data changes (see CampaignSerializer).
 -- 2: armies, the army id counter and province levy and garrison pools.
-GameConfig.SchemaVersion = 3
+--- 3: march routes changed to match the map.
+--- 4: wars, truces, battles and sieges.
+GameConfig.SchemaVersion = 4
 
 GameConfig.DefaultBookmarkId = "long_summer_297"
 
@@ -261,6 +263,48 @@ GameConfig.Military = {
 	-- Share of men and morale lost in a month the house is in debt and losing money.
 	UnpaidDesertion = 0.10,
 	UnpaidMoraleLoss = 15,
+}
+
+GameConfig.War = {
+	-- War may not be declared on a house whose relations are this good or better.
+	MaxRelationToDeclare = 10,
+	-- Relations and truce when peace is made.
+	PeaceRelation = -50,
+	TruceDays = 720,
+	-- War score (-100..100): the goal occupied, other enemy land occupied, own land lost to the
+	-- enemy, each battle won (capped). DemandScore forces the other side to give in.
+	DemandScore = 50,
+	GoalScore = 60,
+	ProvinceScore = 10,
+	LostProvinceScore = 20,
+	BattleScore = 15,
+	MaxBattleScore = 40,
+	-- Men a battle must cost to count towards the score.
+	BattleScoreMinLosses = 200,
+	-- Share of the loser's treasury paid as reparations.
+	ReparationShare = 0.5,
+	-- After this long a computer house accepts white peace unless it can dictate terms.
+	WearyDays = 360,
+	-- Battles, per day (BattleRules).
+	CasualtyRate = 0.03,
+	MoraleLossBase = 3,
+	MoraleLossScale = 200,
+	BreakMorale = 20,
+	-- Further share lost by a broken army as it flees.
+	PursuitLoss = 0.05,
+	LowSupply = 50,
+	LowSupplyFactor = 0.85,
+	LeaderlessFactor = 0.9,
+	-- Chance a commander (never a ruler, until succession exists) dies with a broken or lost army.
+	CommanderSlainRouted = 0.05,
+	CommanderSlainDestroyed = 0.25,
+	-- Sieges: days to take each kind of holding with SiegeOdds times its garrison and no engines.
+	SiegeDays = { castle = 60, fortress = 150, city = 90, port = 60 },
+	SiegeOdds = 4,
+	EngineWeight = 10,
+	LiberationDays = 5,
+	-- Men lost in the final assault, as a share of the garrison.
+	AssaultLossShare = 0.5,
 }
 
 GameConfig.Debug = {

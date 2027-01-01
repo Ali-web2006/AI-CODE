@@ -4,7 +4,7 @@
 -- Military (GameConfig.Military, MilitaryRules): movementCost multiplies the days an army needs to
 -- march INTO the terrain; manpower multiplies the province's levies; shipsPerDevelopment adds ships
 -- per development level; supplyDrain multiplies the supply an army loses foraging in hostile
--- country. Combat modifiers for particular units live in Data/Military/UnitDefinitions.
+-- country; defense multiplies the toughness of an army defending there. Combat modifiers for particular units live in Data/Military/UnitDefinitions.
 
 local GameTypes = require(script.Parent.Parent.Parent.Types.GameTypes)
 
@@ -19,6 +19,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 1.0,
 		shipsPerDevelopment = 0,
 		supplyDrain = 1.0,
+		defense = 1.0,
 		color = { 196, 184, 132 },
 	},
 	{
@@ -31,6 +32,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 1.25,
 		shipsPerDevelopment = 0,
 		supplyDrain = 0.8,
+		defense = 1.0,
 		color = { 178, 182, 108 },
 	},
 	{
@@ -43,6 +45,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 0.85,
 		shipsPerDevelopment = 0,
 		supplyDrain = 1.1,
+		defense = 1.2,
 		color = { 112, 132, 88 },
 	},
 	{
@@ -55,6 +58,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 0.9,
 		shipsPerDevelopment = 0,
 		supplyDrain = 1.1,
+		defense = 1.25,
 		color = { 164, 140, 102 },
 	},
 	{
@@ -67,6 +71,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 0.8,
 		shipsPerDevelopment = 0,
 		supplyDrain = 1.5,
+		defense = 1.5,
 		color = { 136, 124, 114 },
 	},
 	{
@@ -79,6 +84,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 0.6,
 		shipsPerDevelopment = 0,
 		supplyDrain = 1.4,
+		defense = 1.4,
 		color = { 112, 128, 104 },
 	},
 	{
@@ -91,6 +97,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 1.0,
 		shipsPerDevelopment = 2,
 		supplyDrain = 1.0,
+		defense = 1.0,
 		color = { 176, 178, 150 },
 	},
 	{
@@ -103,6 +110,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 0.8,
 		shipsPerDevelopment = 4,
 		supplyDrain = 1.2,
+		defense = 1.1,
 		color = { 132, 140, 146 },
 	},
 	{
@@ -115,6 +123,7 @@ local definitions: { GameTypes.TerrainDefinition } = {
 		manpower = 0.8,
 		shipsPerDevelopment = 0,
 		supplyDrain = 1.6,
+		defense = 1.1,
 		color = { 214, 178, 120 },
 	},
 }
