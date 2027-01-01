@@ -57,6 +57,7 @@ export type Host = {
 	owedSaves: { [number]: SaveTarget }, -- departed hosts whose slot is still behind
 	saveFailing: boolean, -- the last unasked save failed; shown to the host
 	reportedSaveFailure: string?, -- so a repeating autosave failure is announced once
+	lastHouse: { [number]: string }, -- the house each user last led
 	installState: (self: Host, state: GameTypes.CampaignState) -> (),
 	isHouseClaimable: (self: Host, houseId: string) -> (boolean, string?),
 	saveTarget: (self: Host) -> SaveTarget?,
@@ -127,7 +128,8 @@ end
 function CampaignStorage.saveTarget(self: Host): SaveTarget?
 	local userId = self.sessions:hostUserId()
 	if userId then
-		return { userId = userId, houseId = self.sessions:houseOf(userId) }
+		-- A host saving from the map table keeps the lord they last led.
+		return { userId = userId, houseId = self.sessions:houseOf(userId) or self.lastHouse[userId] }
 	end
 	return self.departedHost
 end
@@ -362,6 +364,10 @@ function CampaignStorage.handleLoad(self: Host, userId: number): Result
 	-- Restore the host to the house they led when saving, if nobody else holds it.
 	local summary = read.record.summary
 	local hostHouseId = summary and summary.hostHouseId
+	self.lastHouse = {}
+	if hostHouseId then
+		self.lastHouse[userId] = hostHouseId
+	end
 	if hostHouseId and self.sessions:houseOf(userId) ~= hostHouseId then
 		self.sessions:release(userId)
 		self.sessions:claimHouse(userId, hostHouseId, function(houseId)

@@ -28,6 +28,7 @@ Protocol.Commands = table.freeze({
 	-- Session / campaign control (handled by CampaignHost)
 	SelectHouse = "SelectHouse",
 	LeaveHouse = "LeaveHouse",
+	NewGame = "NewGame",
 	SetSpeed = "SetSpeed",
 	SetPaused = "SetPaused",
 	GetSaveInfo = "GetSaveInfo",
@@ -71,6 +72,7 @@ Protocol.ResultCodes = table.freeze({
 	StorageUnavailable = "StorageUnavailable",
 	SaveConflict = "SaveConflict",
 	OverwriteRequired = "OverwriteRequired",
+	ConfirmRequired = "ConfirmRequired",
 	SaveInProgress = "SaveInProgress",
 	NoSave = "NoSave",
 	InvalidSave = "InvalidSave",

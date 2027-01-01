@@ -69,6 +69,7 @@ export type ReplicationMessage = {
 local SESSION_SCHEMAS: { [string]: PayloadSchema.Schema } = {
 	[Commands.SelectHouse] = { houseId = "id" },
 	[Commands.LeaveHouse] = {},
+	[Commands.NewGame] = { confirm = "boolean" },
 	[Commands.SetSpeed] = { speed = "speed" },
 	[Commands.SetPaused] = { paused = "boolean" },
 	[Commands.GetSaveInfo] = {},
@@ -95,6 +96,11 @@ type CampaignHostData = {
 	rateLimiter: RateLimiter.RateLimiter,
 	sim: Simulation.Simulation,
 	playerSeq: { [number]: number },
+	seed: number, -- the first campaign's, reused by new games in development
+	campaignId: string,
+	bookmark: GameTypes.BookmarkDefinition,
+	newGames: number,
+	lastHouse: { [number]: string }, -- the house each user last led, for the save's summary
 	lastReplicationAt: number,
 	flushRequested: boolean,
 	saving: boolean,
@@ -142,6 +148,27 @@ local function validateContent(config: Config, bookmark: GameTypes.BookmarkDefin
 	end
 end
 
+-- A campaign at the start of the bookmark, checked against its invariants.
+local function freshState(self: CampaignHost, seed: number, campaignId: string): GameTypes.CampaignState
+	local config = self.config
+	local state = CampaignState.createFromBookmark(self.bookmark, {
+		seed = seed,
+		campaignId = campaignId,
+		schemaVersion = config.SchemaVersion,
+		clockConfig = config.Clock,
+		aiConfig = config.AI,
+		militaryConfig = config.Military,
+	})
+	local violations = StateInvariants.check(state, config)
+	if #violations > 0 then
+		for _, violation in violations do
+			self.diagnostics:error("Campaign", violation)
+		end
+		error("[IronThrone][Campaign] the initial campaign state is inconsistent; see the log above.")
+	end
+	return state
+end
+
 function CampaignHost.new(options: Options): CampaignHost
 	local config = options.config
 	local bookmarkId = options.bookmarkId or config.DefaultBookmarkId
@@ -163,6 +190,11 @@ function CampaignHost.new(options: Options): CampaignHost
 		rateLimiter = RateLimiter.new(config.Network.RateLimit.Capacity, config.Network.RateLimit.RefillPerSecond, options.now),
 		sim = nil :: any,
 		playerSeq = {},
+		seed = options.seed,
+		campaignId = options.campaignId,
+		bookmark = bookmark,
+		newGames = 0,
+		lastHouse = {},
 		lastReplicationAt = -math.huge,
 		flushRequested = false,
 		saving = false,
@@ -175,21 +207,7 @@ function CampaignHost.new(options: Options): CampaignHost
 		reportedSaveFailure = nil :: string?,
 	}, CampaignHost)
 
-	local state = CampaignState.createFromBookmark(bookmark, {
-		seed = options.seed,
-		campaignId = options.campaignId,
-		schemaVersion = config.SchemaVersion,
-		clockConfig = config.Clock,
-		aiConfig = config.AI,
-		militaryConfig = config.Military,
-	})
-	local violations = StateInvariants.check(state, config)
-	if #violations > 0 then
-		for _, violation in violations do
-			options.diagnostics:error("Campaign", violation)
-		end
-		error("[IronThrone][Campaign] the initial campaign state is inconsistent; see the log above.")
-	end
+	local state = freshState(self, options.seed, options.campaignId)
 	self:installState(state)
 	options.diagnostics:info(
 		"Campaign",
@@ -254,6 +272,7 @@ function CampaignHost.playerJoined(self: CampaignHost, userId: number, name: str
 			return self:isHouseClaimable(houseId)
 		end)
 		if claim.ok then
+			self.lastHouse[userId] = reserved
 			self.diagnostics:info("Session", `{name} ({userId}) reclaimed reserved house '{reserved}'`)
 		end
 	end
@@ -267,7 +286,7 @@ function CampaignHost.playerLeft(self: CampaignHost, userId: number)
 		return
 	end
 	local houseId = session.houseId
-	local departing = if self.sessions:isHost(userId) then { userId = userId, houseId = houseId } else nil
+	local departing: SaveTarget? = if self.sessions:isHost(userId) then { userId = userId, houseId = houseId or self.lastHouse[userId] } else nil
 	self.sessions:leave(userId)
 	self.playerSeq[userId] = nil
 	self.rateLimiter:forget(`u:{userId}`)
@@ -369,6 +388,7 @@ function CampaignHost.handleSelectHouse(self: CampaignHost, userId: number, payl
 	if not claim.ok then
 		return reject(claim.code, claim.message)
 	end
+	self.lastHouse[userId] = payload.houseId
 	local session = self.sessions:session(userId) :: SessionRegistry.Session
 	local houseName = Content.houses[payload.houseId].name
 	self.diagnostics:info("Session", `{session.name} ({userId}) now leads {houseName}`)
@@ -391,6 +411,52 @@ function CampaignHost.handleLeaveHouse(self: CampaignHost, userId: number): Resu
 	end
 	self.sim.journal:markSession()
 	return ok(`You no longer lead {Content.houses[houseId].name}.`)
+end
+
+-- Starts the campaign again from the bookmark. No save is touched: the new campaign has no claim on
+-- any slot, so nothing is written over one until the host says so.
+function CampaignHost.handleNewGame(self: CampaignHost, userId: number, payload: any): Result
+	local refused = "Only the host may start a new game."
+	if not self.sessions:isHost(userId) then
+		return reject(Codes.NotAuthorized, refused)
+	end
+	if self.saving then
+		return reject(Codes.SaveInProgress, "A save or load is already in progress.")
+	end
+	local others = #self.sessions:list() - 1
+	if others > 0 and not payload.confirm then
+		local who = if others == 1 then "1 other player is" else `{others} other players are`
+		local asked = reject(Codes.ConfirmRequired, `{who} in this game. A new game sends everyone back to the map, and progress since the last save is lost.`)
+		asked.data = { others = others }
+		return asked
+	end
+	-- Anyone else owed this campaign is paid before it goes. The host's own debt goes with it: their
+	-- slot is not to be touched.
+	self.owedSaves[userId] = nil
+	self:writeOwedSaves()
+	if next(self.owedSaves) then
+		return reject(Codes.StorageUnavailable, "A departed player's progress could not be saved yet. Try again shortly.")
+	end
+	if not self.sessions:isHost(userId) then -- left while that was written
+		return reject(Codes.NotAuthorized, refused)
+	end
+
+	self.newGames += 1
+	local seed = if self.environment == "development" then self.seed else (math.floor(self.wallClock()) % 2147483647) + 1
+	local state = freshState(self, seed, `{self.campaignId}-{self.newGames + 1}`)
+	self.sessions:releaseAll()
+	self:installState(state)
+	self.dirtySinceSave = false
+	self.slotRevisions = {}
+	self.overwriteOffer = nil
+	self.departedHost = nil
+	self.lastHouse = {}
+	self.reportedSaveFailure = nil
+	self:setSaveFailing(false)
+	SimContext.emitEvent(self.sim:context(), "NewGame", "high", nil, { date = CalendarDate.clone(state.clock.date) })
+	self.sim.journal:markSession()
+	self.diagnostics:info("Campaign", `new game started by user {userId}`)
+	return ok(`A new game begins: {CalendarDate.format(state.clock.date)}.`)
 end
 
 function CampaignHost.handleSetPaused(self: CampaignHost, userId: number, payload: any): Result
@@ -440,6 +506,8 @@ function CampaignHost.dispatch(self: CampaignHost, userId: number, commandName: 
 		return self:handleSelectHouse(userId, payload)
 	elseif commandName == Commands.LeaveHouse then
 		return self:handleLeaveHouse(userId)
+	elseif commandName == Commands.NewGame then
+		return self:handleNewGame(userId, payload)
 	elseif commandName == Commands.SetPaused then
 		return self:handleSetPaused(userId, payload)
 	elseif commandName == Commands.SetSpeed then

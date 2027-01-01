@@ -103,6 +103,8 @@ function EventText.format(event: { [string]: any }, viewerHouseId: string?): (st
 				"bad"
 		end
 		return `The campaign was not saved. {data.message}`, "bad"
+	elseif kind == "NewGame" then
+		return `The host has started a new game: {CalendarDate.format(data.date)}.`, "info"
 	elseif kind == "CampaignLoaded" then
 		return `Campaign loaded: {CalendarDate.format(data.date)}. The clock is paused.`, "info"
 	elseif kind == "ArmyRaised" then
