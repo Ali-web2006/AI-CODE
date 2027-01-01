@@ -591,12 +591,14 @@ return function(t)
 			-- As in a real campaign: the computer rulers also spend their gold on their lands.
 			local sim = fx.newSim({ seed = seed, human = {} })
 			local attackers: { [string]: number } = {}
+			local attacked: { [string]: boolean } = {}
 			local ended, seen = 0, 0
 			for _ = 1, 240 do
 				sim:advanceToNextMonth()
 				for _, event in sim.journal:flush().events do
 					if event.kind == "WarDeclared" then
 						attackers[event.data.attackerHouseId] = (attackers[event.data.attackerHouseId] or 0) + 1
+						attacked[event.data.defenderHouseId] = true
 						seen += 1
 					elseif event.kind == "PeaceMade" then
 						ended += 1
@@ -606,6 +608,7 @@ return function(t)
 			expect.truthy(seen >= 3, `campaign {seed}: wars were fought ({seen})`)
 			expect.truthy(ended >= seen - sim.config.War.AI.MaxWars, `and ended ({ended} of {seen})`)
 			expect.equal(attackers.stark, nil, "the just and patient Eddard Stark started none")
+			expect.equal(attacked.greyjoy, nil, "nobody lands on the Iron Islands past a bigger fleet")
 			for houseId in sim.state.houses do
 				local owned = 0
 				for _, province in sim.state.provinces do

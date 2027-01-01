@@ -252,9 +252,9 @@ return function(t)
 	t.test("ships needed and army names", function()
 		expect.equal(MilitaryRules.shipsNeeded(0, military), 0)
 		expect.equal(MilitaryRules.shipsNeeded(1, military), 1)
-		expect.equal(MilitaryRules.shipsNeeded(100, military), 1)
-		expect.equal(MilitaryRules.shipsNeeded(101, military), 2)
-		expect.equal(MilitaryRules.shipsNeeded(10800, military), 108)
+		expect.equal(MilitaryRules.shipsNeeded(500, military), 1)
+		expect.equal(MilitaryRules.shipsNeeded(501, military), 2)
+		expect.equal(MilitaryRules.shipsNeeded(10800, military), 22)
 
 		expect.equal(MilitaryRules.armyName({ originId = "winterfell" }), "Army of Winterfell")
 		expect.equal(MilitaryRules.armyName({ originId = "wolfswood" }), "Army of Deepwood Motte", "named after the holding")
@@ -671,7 +671,7 @@ return function(t)
 		expect.equal(MovementRules.activity(raiders, today(sim)), "load", "loading first")
 		local fleet = Snapshot.houseView(context, "greyjoy").military
 		expect.equal(fleet.ships, Military.shipsTotal(context, "greyjoy"))
-		expect.equal(fleet.shipsInUse, 37, "3,700 men fill 37 ships")
+		expect.equal(fleet.shipsInUse, 8, "3,700 men fill 8 ships")
 
 		advanceDays(sim, military.PortDays + 1)
 		expect.truthy(MovementRules.atSea(raiders, today(sim)), "aboard ships")
@@ -690,19 +690,12 @@ return function(t)
 		expect.truthy(today(sim) - start >= 2 * military.PortDays + 9, "load, sail and unload")
 		expect.equal(Snapshot.houseView(context, "greyjoy").military.shipsInUse, 0, "the ships are free again")
 
-		-- Winterfell's 10,800 men need 108 ships to reach Dragonstone; the North has 25.
+		-- The North's 25 ships carry Winterfell's whole levy.
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		expect.equal(Military.shipsTotal(context, "stark"), 25)
-		local island = castle("dragonstone")
-		expectRejected(sim, STARK, Commands.SailArmy, { armyId = "army_2", x = island.x, y = island.y }, Codes.NotEnoughShips, "too few ships")
-		-- A detachment small enough for the northern fleet may sail.
-		submitOk(sim, STARK, Commands.SplitArmy, { armyId = "army_2" })
-		submitOk(sim, STARK, Commands.SplitArmy, { armyId = "army_2" })
-		submitOk(sim, STARK, Commands.SplitArmy, { armyId = "army_2" })
-		-- Halving keeps the odd man: 10,800 -> 5,400 -> 2,700 -> 1,351 men, 14 ships.
-		expect.equal(MilitaryRules.troops(sim.state.armies.army_2.units), 1351)
+		expect.equal(MilitaryRules.troops(sim.state.armies.army_2.units), 10800)
 		local order = sail(sim, STARK, "army_2", "dragonstone")
-		expect.equal(order.data.ships, 14)
+		expect.equal(order.data.ships, 22)
 		local marching = sim.state.armies.army_2
 		expect.truthy(table.find(marching.trip.kinds, "march") ~= nil, "first overland to a coast")
 

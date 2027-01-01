@@ -366,10 +366,12 @@ local function strength(sim: SimContext, realmId: string): (number, number)
 end
 
 -- The province of `targetId` the realm would fight for with `men` men: over a land border if it
--- can, else across a sea its fleet can carry them all over; the weakest garrison first.
+-- can, else across a sea its fleet can carry them all over and rule (no landing past a bigger
+-- fleet); the weakest garrison first.
 local function goalAgainst(sim: SimContext, realmId: string, targetId: string, men: number): string?
 	local state = sim.state
-	local canSail = Military.shipsTotal(sim, realmId) >= MilitaryRules.shipsNeeded(men, sim.config.Military)
+	local ships = Military.shipsTotal(sim, realmId)
+	local canSail = ships >= MilitaryRules.shipsNeeded(men, sim.config.Military) and ships >= Military.shipsTotal(sim, targetId)
 	local best: string? = nil
 	local bestReach, bestGarrison = math.huge, math.huge
 	for _, provinceId in Content.provinceIds do

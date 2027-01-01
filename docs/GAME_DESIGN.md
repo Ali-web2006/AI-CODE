@@ -317,7 +317,7 @@ March days = Σ (map distance / 11.5 × terrain movement cost / army speed × ro
 Road factor      = 0.8 on a road (drawn between the castles of provinces joined by a road or
                    river), 1.2 off it
 Sea days         = map distance / 30          (terrain and unit speed do not matter at sea)
-Ships needed     = ceil(men / 100)
+Ships needed     = ceil(men / 500)
 ```
 
 * Mountain barriers (`MapData.barriers`) and two corner touches (Moat Cailin–Seagard,
@@ -400,7 +400,8 @@ Every peace brings a truce of two years.
 threatened land or (as attacker) the goal, seek peace, and afterwards march home and disband. They
 send men home before falling into debt. They move by the same rules as players: they take an
 enemy gate castle that stands in the way, and sail only when there is no way overland or walking
-takes more than 45 days and twice the voyage.
+takes more than 45 days and twice the voyage. They start no war by sea against a realm with a
+bigger fleet, so nobody lands on the Iron Islands past the Iron Fleet.
 
 **Computer houses starting wars** (`GameConfig.War.AI`, monthly). A computer realm head declares
 on a player's house or a computer one alike, by the same command players use, when all of these

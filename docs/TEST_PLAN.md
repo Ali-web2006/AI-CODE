@@ -444,7 +444,8 @@ Start a **new game** as House Stark.
    **Expected:** a red arrow to that spot; the flag walks there.
 2. Press **Move…**, then click Riverrun. **Expected:** a bar "Winterfell to Riverrun" with days on
    foot and by sea, cost, ships. Press **March**.
-3. Move… to Dragonstone. **Expected:** "no way overland"; **Go by sea** draws a dashed blue route.
+3. Move… to Dragonstone. **Expected:** "no way overland"; 10,800 men need 22 of Stark's 25 ships,
+   and **Go by sea** draws a dashed blue route.
 4. Start as Greyjoy, sail from Pyke to the Wolfswood. **Expected:** it loads, sails, lands, and is
    weaker for 10 days.
 5. Declare war on a Riverlands province and march two enemy armies past each other. **Expected:**

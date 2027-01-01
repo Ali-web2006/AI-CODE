@@ -260,7 +260,7 @@ GameConfig.Military = {
 	CastleRange = 14,
 	MergeRange = 20,
 	-- Men carried per ship.
-	ShipCapacity = 100,
+	ShipCapacity = 500,
 	-- Youngest age at which a character may command an army.
 	MinCommanderAge = 16,
 	-- Commander martial at which the strength rating is unmodified, and the change per point.

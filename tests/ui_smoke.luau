@@ -3012,7 +3012,7 @@ local function warChecks()
 	local sea = findByText("Go by sea", "TextButton")
 	check(findContaining("no way overland") ~= nil and not enabled(findByText("March", "TextButton")) and enabled(sea),
 		"an island cannot be marched to, but can be sailed to")
-	check(findContaining("gold, 20 ships") ~= nil and state().armies.army_92.trip == nil, "with the fare and ships shown before anything is ordered")
+	check(findContaining("gold, 4 ships") ~= nil and state().armies.army_92.trip == nil, "with the fare and ships shown before anything is ordered")
 	local sailings = countRequests(Commands.SailArmy)
 	click(sea)
 	check(countRequests(Commands.SailArmy) == sailings + 1 and state().armies.army_92.trip ~= nil, "Go by sea sends the army to sea")
