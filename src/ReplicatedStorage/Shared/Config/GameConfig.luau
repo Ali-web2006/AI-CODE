@@ -241,8 +241,24 @@ GameConfig.Military = {
 	-- Multiplier on travel days per connection kind. Sea legs are timed by SailUnitsPerDay alone;
 	-- the sea entry only keeps the table complete.
 	ConnectionCost = { road = 0.8, river = 1.0, pass = 1.6, wild = 1.5, sea = 1.0 },
-	-- Map units per day at sea; sea legs ignore terrain and unit speed.
+	-- Map units per day at sea; voyages ignore terrain and unit speed.
 	SailUnitsPerDay = 30,
+	-- Marching over the grid: days per map unit are multiplied by these on and off the roads.
+	RoadCost = 0.8,
+	OffRoadCost = 1.2,
+	-- Days to load or unload at a friendly port, and on any other coast.
+	PortDays = 5,
+	CoastDays = 10,
+	-- Gold per 1,000 men carried over the sea.
+	FarePerThousand = 1,
+	-- A landed army fights at this strength for this many days.
+	LandedDays = 10,
+	LandedFactor = 0.75,
+	-- Map units: armies this close fight; an army this close to a castle holds or besieges it; idle
+	-- armies this close can merge.
+	EngageDistance = 16,
+	CastleRange = 14,
+	MergeRange = 20,
 	-- Men carried per ship.
 	ShipCapacity = 100,
 	-- Youngest age at which a character may command an army.

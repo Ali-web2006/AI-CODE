@@ -80,6 +80,8 @@ export type ProvinceDefinition = {
 	position: { x: number, y: number },
 	baseTax: number,
 	adjacent: { [string]: ConnectionKind },
+	-- A castle that holds a road: enemies cannot pass it until they take it.
+	gate: boolean?,
 }
 
 export type Heraldry = {
