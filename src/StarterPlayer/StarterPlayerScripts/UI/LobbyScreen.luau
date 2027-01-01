@@ -154,6 +154,7 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 	local save: { [string]: any }? = nil -- the save's summary
 	local confirmText: string? = nil
 	local sceneKey: string? = nil
+	local shownAs = "" -- what the last redraw showed (see shownKey)
 	local visible = false
 	local render: () -> ()
 
@@ -190,6 +191,31 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 				render()
 			end
 		end)
+	end
+
+	-- Everything the screen draws from the replica. A redraw rebuilds the crests and the figure,
+	-- which are 3D views and would flicker, so updates redraw only when this changes.
+	local function shownKey(): string
+		local session = store.session
+		local clock = store.campaign.clock
+		local parts = { tostring(session.isHost), tostring(clock and clock.date.year) }
+		for _, player in session.players or {} do
+			table.insert(parts, `{player.userId}:{player.name}:{player.houseId or ""}:{tostring(player.isHost)}`)
+		end
+		for _, houseId in session.reservedHouseIds or {} do
+			table.insert(parts, houseId)
+		end
+		local view = highlighted and store:house(highlighted)
+		if view then
+			table.insert(parts, `{view.rulerId}|{view.treasury}|{view.budget.net}|{view.military.total}|{table.concat(view.provinceIds, ",")}`)
+		end
+		return table.concat(parts, ";")
+	end
+
+	local function showSubtitle()
+		local bookmark = store.campaign.bookmarkId and Content.getBookmark(store.campaign.bookmarkId)
+		local clock = store.campaign.clock
+		subtitle.Text = if bookmark and clock then `{bookmark.name} · {CalendarDate.format(clock.date)}` else ""
 	end
 
 	local function pick(houseId: string?)
@@ -540,6 +566,7 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 			stage = if store.session.isHost and persistence and persistence.available then "asking" else "table"
 		end
 		requestSaveInfo()
+		shownAs = shownKey()
 		local atTable = stage == "table"
 		opening.Visible = not atTable
 		title.Visible, crestRow.Visible, panel.Visible = atTable, atTable, atTable
@@ -569,9 +596,7 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 			})
 		end
 		if atTable then
-			local bookmark = store.campaign.bookmarkId and Content.getBookmark(store.campaign.bookmarkId)
-			local clock = store.campaign.clock
-			subtitle.Text = if bookmark and clock then `{bookmark.name} · {CalendarDate.format(clock.date)}` else ""
+			showSubtitle()
 			local crestSpace = layout()
 			renderCrests()
 			renderPanel(crestSpace)
@@ -583,7 +608,13 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 	return {
 		mapHost = mapHost,
 		update = function(changes)
-			if visible and (changes.full or changes.session or next(changes.houses) ~= nil) then
+			if not visible then
+				return
+			end
+			if changes.clock then
+				showSubtitle()
+			end
+			if changes.full or shownKey() ~= shownAs then
 				render()
 			end
 		end,

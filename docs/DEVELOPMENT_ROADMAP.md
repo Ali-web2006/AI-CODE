@@ -35,6 +35,13 @@ Still owed to it when rebellions arrive (the war milestones): vassals are fixed 
 `HouseDefinitions.liege`, so a vassal in revolt cannot yet show as its own colour. `liege` then
 has to become campaign state.
 
+**Built ahead of M3 at the director's request** (design:
+[superpowers/specs](superpowers/specs/2026-12-31-home-screen-and-bigger-map-design.md)): the new
+home screen, character pages with 3D figures, New game and the wide map view. Studio check pending.
+The design's later steps, in its order: a 3D test of Winterfell and Sunspear; a duchy chart and a
+redrawn map of about 60 duchies; 3D Westeros with castles; marriage, children, death and heirs;
+loyalty between lords, then war. Their place against M3-M9 is not yet decided.
+
 Map upgrade Parts B-D (settlements, terrain art, panels) are a visual track that can run beside M4
 onwards, **after M3** (decision D1). Decide the liege and title data shape before M5, so the AI is
 not built on "owner equals ruler of everything".

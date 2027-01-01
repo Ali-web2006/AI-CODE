@@ -39,22 +39,26 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
 * **Saves:** versioned save/load that asks before replacing an older save, saves when the host
   leaves and reports failures, with revision-conflict protection, retries, and a labelled
   in-memory fallback when DataStores are unavailable.
+* **Home screen:** a host with a save is first shown their lord, in 3D, in his own country, with
+  Continue and New game. Otherwise the game's map fills the screen: click any land, or one of the
+  ten crests, to see that house's lord, family, lands, gold, income, men and difficulty, and lead
+  it. New game (host only) restarts at 1 January 297 AC, asks first if others are in, and leaves
+  the saved campaign alone.
+* **Characters:** all 52 have a page with a 3D figure, skills, traits and family, opened from the
+  home screen, the Realm tab and an army's commander.
 * **Interface:** a parchment-and-charcoal UI with the world map below, six map modes, tooltips
   that explain every number, and a chronicle. It is responsive, with a compact layout and touch
   support.
 * **The world map:**
-  * The whole-map view fits Westeros, from Beyond the Wall to the tip of Dorne, to the full
-    height of the map area with a thin margin of sea. Westeros is tall and narrow, so on a wide
-    screen the sea shows on both sides; `MapConfig.View.FitMode = "fill"` makes it cover the
-    whole map area instead (drag to see the rest). You cannot zoom out past the whole-map view or
-    drag off into empty sea; the empty sea east of the Stepstones, where Essos would be, is out
-    of reach.
+  * The map opens filling the width of the screen, centred on your seat; drag up and down to move
+    between the North and Dorne. The [ ] button shows all of Westeros at once, which is as far out
+    as the view goes, and again returns to the wide view. You cannot drag off into empty sea.
   * Zoom smoothly with the mouse wheel (towards the pointer; near Westeros's edges the view
     slides a little to keep it on screen), a two-finger pinch (which also pans) or the
     + / − / [ ] buttons; choosing a province or an army in a panel flies the map there. The map
     is drawn from vector shapes, not pictures, so borders, names and icons stay sharp at every
     zoom.
-  * Two levels. Zoomed out, each great realm is one solid colour with its name across it.
+  * Two levels. From afar, each great realm is one solid colour with its name across it.
     Zooming in a little, each realm falls into its duchies (the game's provinces), each with its
     own shade, border and name. Colours follow who holds the land: a conquered province takes
     the conqueror's colour, and vassals (Frey, Bolton) show as part of their liege's realm.
@@ -92,7 +96,8 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
 2. Install the Rojo Studio plugin (`rojo plugin install`, or from the Creator Store).
 3. In this folder run `rojo serve`.
 4. In Roblox Studio, create a new Baseplate place, open the Rojo plugin and click **Connect**.
-5. Press **Play** (F5). Choose a house in the lobby, then press **Resume** in the top bar.
+5. Press **Play** (F5). Click a house's land or crest, press **Lead this house**, then press
+   **Resume** in the top bar.
 
 Alternatively, build a place file and open it: `rojo build default.project.json -o IronThrone.rbxl`.
 
@@ -158,7 +163,7 @@ ASSETS.md                      every map image and data file and how it was made
 
 House names, places and characters reference George R. R. Martin's *A Song of Ice and Fire*.
 The world map's outlines were traced with `tools/mapgen` from a reference political map supplied
-for this project; the image itself is not part of the repository. Map crests are original flat
-vector drawings, the map's land colours are hand-chosen and lobby shields are procedural; only
-Roblox's built-in fonts are used. No artwork, audio or models from the books or the television
+for this project; the image itself is not part of the repository. House crests are original flat
+vector drawings, the map's land colours are hand-chosen, and the character figures and opening
+scenery are built from plain parts in code; only Roblox's built-in fonts are used. No artwork, audio or models from the books or the television
 series are included. [ASSETS.md](ASSETS.md) lists where every map asset comes from.

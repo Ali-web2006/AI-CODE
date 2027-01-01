@@ -372,6 +372,10 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
   * Martial decides who leads the house's armies and improves their strength rating.
   * Traits modify taxes, court costs, envoys and AI personality.
 * Births, deaths, marriages and succession arrive in Phase 6.
+* Every character has a page and a 3D figure: plain Roblox parts set by age, sex, build, hair and
+  beard, dressed in house colours. Our own designs, not any show's.
+* Each house shows a starting difficulty from its income: Easy (Tyrell, Lannister, Baratheon),
+  Medium (Stark, Arryn, Tully, Martell), Hard (Frey, Greyjoy, Bolton).
 
 ## The map
 
@@ -407,12 +411,14 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     garrison plus the armies standing there), relative to the province with the most. Each
     holding icon also gets a "Garrison 1,800" label, shown from the zoom at which icons appear.
 * Gold outlines: thin around your own provinces, thick around the selected one.
-* Framing and zoom levels (all tunable in UI/MapConfig.luau; the levels count from the
-  whole-map view): the whole-map view fits Westeros, from Beyond the Wall to Dorne, to the height
-  of the map area, and the view never zooms out past it or pans off into empty sea.
-  * **Zoomed out:** each great realm is one solid colour with its name, inside a black border.
-  * **Zoomed in** (from about 1.4 times the whole-map view): each realm falls into its duchies,
-    the game's provinces, each a lighter or darker shade with its own border and name.
+* Framing and zoom levels (all tunable in UI/MapConfig.luau; the levels count from the wide
+  view): the map opens on the **wide view**, filling the width, centred on the player's seat. [ ]
+  shows all of Westeros (the furthest out) and returns; the view never pans off into empty sea.
+  * **Wide view and out:** each great realm is one solid colour with its name, inside a black
+    border; castle icons without names.
+  * **Zoomed in** (from about 1.4 times the wide view): each realm falls into its duchies, the
+    game's provinces, each a lighter or darker shade with its own border and name; castles are
+    named.
   * **Colour** is the realm of whoever holds the land: its own region's colour while the region's
     great house or a vassal of it holds it, else the conqueror's. Vassals are set by `liege` in
     the house definitions (Frey to Tully, Bolton to Stark).
@@ -425,11 +431,24 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
 
 ## Interface
 
+* **Home screen** (while a player leads no house):
+  * A host with a save the running campaign does not yet write to sees their lord in his region's
+    country, with **Continue** and **New game**.
+  * Everyone else gets the **map table**: the game's one map, ten crests along the bottom, and a
+    panel. Picking a house (by land or crest) glides to its seat and shows crest, difficulty, the
+    lord in 3D, gold, income, men, lands and family, with **Lead this house**. A house another
+    player leads names them and cannot be led.
+  * The save (Load, New game) and the players are on the panel. On a phone the panel is a sheet
+    along the bottom.
+  * **New game** is the host's: it restarts at the bookmark, asks first when others are in, sends
+    everyone to the map table and writes over no save.
+* **Character pages:** figure, age (or year of death), house, culture, faith, skills, traits,
+  parents, spouse and children, each relative a link.
 * **Look:**
   * dark charcoal and burgundy chrome
   * parchment panels with ink text and gold accents
   * Merriweather headings, Grenze Gotisch title, Source Sans body text
-  * procedural heraldic shields: field colour, division and monogram, with no third-party art
+  * each house's crest drawn in our own vector art, with no third-party art
 * **Top bar:**
   * house shield, name, ruler and age
   * treasury, with a tooltip giving the full monthly budget line by line (army upkeep included)

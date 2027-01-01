@@ -241,18 +241,25 @@ function TopBar.mount(parent: Frame, ctx: UIContext.Context, onCampaignMenu: (an
 
 	-- Refresh -----------------------------------------------------------------------------------
 	local lastTreasury: number? = nil
+	local shieldHouse: string? = nil
 
 	local function renderIdentity()
 		local houseId = store:myHouseId()
-		for _, child in shieldHolder:GetChildren() do
-			child:Destroy()
+		-- The crest is a 3D view: rebuilt only when the house changes, or it would flicker.
+		if houseId ~= shieldHouse then
+			shieldHouse = houseId
+			for _, child in shieldHolder:GetChildren() do
+				child:Destroy()
+			end
+			if houseId then
+				UI.shield(houseId, 34, shieldHolder)
+			end
 		end
 		if not houseId then
 			houseLabel.Text = ""
 			rulerLabel.Text = ""
 			return
 		end
-		UI.shield(houseId, 34, shieldHolder)
 		houseLabel.Text = Content.houses[houseId].name
 		local house = store:house(houseId)
 		local ruler = house and store:character(house.rulerId)

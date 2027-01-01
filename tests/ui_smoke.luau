@@ -578,6 +578,13 @@ check(store:myHouseId() == "stark", "server confirmed the house selection")
 check(guiRoot().Root.Game.Visible and not lobby.Visible, "game screen replaced the home screen")
 check(guiRoot().Root.Game:FindFirstChild("Map", true) ~= nil and lobby:FindFirstChild("Map", true) == nil, "and the map moved with it")
 check(guiRoot().Root.Game:FindFirstChild("Shield", true).ClassName == "ViewportFrame", "the top bar shows the drawn crest, not a letter shield")
+-- A crest is a 3D view: rebuilding it on every update would make it flicker.
+do
+	local shield = guiRoot().Root.Game:FindFirstChild("Shield", true)
+	host.sim.journal:markSession()
+	pump()
+	check(guiRoot().Root.Game:FindFirstChild("Shield", true) == shield, "and keeps it through updates that do not change the house")
+end
 -- The first view glides to the house seat: a flight on RenderStepped, then it lets go.
 local startSettled = renderStepped:connectedCount() == 1 and settle()
 check(findByText("House Stark", "TextLabel") ~= nil, "top bar shows the house")
@@ -2216,6 +2223,16 @@ local function homeScreenChecks()
 		"on a phone the house panel sits along the bottom")
 	camera.ViewportSize = VIEWPORT
 	viewportChanged:Fire()
+
+	local crest = lobby:FindFirstChild("Crest_martell", true)
+	host.sim.state.houses.martell.treasury += 1
+	host.sim.journal:markHouse("martell")
+	pump()
+	check(lobby:FindFirstChild("Crest_martell", true) == crest, "a change the home screen does not show leaves its crests alone")
+	host.sim.state.houses.stark.treasury += 1000
+	host.sim.journal:markHouse("stark")
+	pump()
+	check(findContaining(requirePath("StarterPlayer.StarterPlayerScripts.UI.Format").gold(host.sim.state.houses.stark.treasury)) ~= nil, "and one it shows is drawn")
 
 	-- With others in the game, New game asks first.
 	clock.now += 30

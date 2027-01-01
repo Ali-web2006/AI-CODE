@@ -190,6 +190,7 @@ The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and th
 | `GetSaveInfo` | none | connected; 3 s cooldown |
 | `SaveCampaign`, `LoadCampaign` | none | host; 10 s cooldown |
 | `LeaveHouse` | none | leads a house; returns that player to the lobby and the AI governs the house |
+| `NewGame` | `{ confirm }` | host; no save in progress; `confirm` when other players are connected (else `ConfirmRequired`). Restarts at the bookmark, releases every house, claims no save slot |
 | `OverwriteSave` | none | host; only after a `SaveCampaign` of theirs answered `OverwriteRequired` |
 | `DebugAdvanceMonth` | none | host, development environment only |
 
@@ -367,8 +368,8 @@ field by field).
     units, so panning and zooming need no per-element work: borders and highlights (`Path2D`,
     constant on-screen width), location icons (`UI/MapIcons`) and realm and duchy names.
     The canvas and the two fill frames get the same whole-pixel position and size.
-  * Zoom levels (`MapConfig.Zoom`): every threshold is a multiple of the whole-map zoom of the
-    active `FitMode`, so the whole-map view shows the realms on any screen;
+  * Zoom levels (`MapConfig.Zoom`): every threshold is a multiple of the wide view's zoom, so the
+    wide view shows the realms on any screen;
     `MapConfig.blend(relativeZoom)` eases from 0 to 1 across the blend zone (1.25 to 1.6) and
     `MapConfig.level` names the level. Across the zone the realm names fade; past `BorderSwitch`
     the top layer turns transparent (one property per tile) and duchy colours, names and borders
@@ -379,14 +380,14 @@ field by field).
     colours at every zoom. `MapController.zoomLevel()` and `MapController.blend()` report the
     state.
   * Camera: the view is framed by `MapConfig.View.Bounds` (Westeros with a sea margin). The
-    whole-map zoom fits the frame's height to the map area (or, with `FitMode = "fill"`, covers
-    the area); the zoom ranges from it (times `MinZoomFactor`) to `MaxZoom`, or to the Close
-    level where that lies further in. Every view change is clamped per axis between the two
-    offsets that put the frame's near and far edges on the map area's edges: where the frame is
-    larger than the area the view stays inside the frame, and where it is smaller (the sides of
-    the whole-map view) the frame stays wholly on screen but may slide. Flights (`flyTo`:
+    **wide view** fills the map area's width; all of Westeros fits its height. The zoom ranges from
+    the latter (times `MinZoomFactor`) to `MaxZoom`, or to the Close level where that lies further
+    in. `toggleView` ([ ]) switches between the two, remembering where the wide view was. Panels
+    laid over the map (the home screen's) are given as insets (`setInsets`): the camera works in
+    what is left, so land under a panel can be panned out. Every view change is clamped per axis
+    between the two offsets that put the frame's near and far edges on that area's edges. Flights (`flyTo`:
     ease-out cubic, the zoom interpolated in log space, the target clamped first) serve
-    `fitToView` (centred on the frame), `focusProvince`, `focusStart` (the first view, at
+    `showWide`, `toggleView`, `focusProvince`, `focusStart` (the first view, at
     `Camera.StartZoom`), `focusArmy` and the + / − / [ ] buttons (quick clicks add up); the
     mouse wheel moves a target zoom by `WheelStep` and the view approaches it exponentially,
     keeping the cursor's map point fixed wherever the clamp allows (near the frame's edges the
@@ -397,8 +398,8 @@ field by field).
     pinch zooms about the two-finger midpoint and pans with it, is never a click and clears the
     touch highlight; afterwards the finger still down (whichever lifted first) carries on the
     drag from its next move. When the map area changes size (panel hidden or shown, window
-    resized), the map point in the middle stays there at the same zoom, unless that zoom is now
-    below the whole-map view, which then refits.
+    resized), the map point in the middle stays there; the wide view stays wide and all of
+    Westeros stays whole, other zooms are kept.
   * Interaction: hover hit-tests the sub-territories (bounding box, then point in polygon) to
     outline its region, light up its duchy and feed the tooltip; a click selects the sub-territory's
     province through `onSelect`, exactly as the old province markers did.
@@ -426,6 +427,13 @@ field by field).
     a button under the pointer is not destroyed between press and release.
     `UI/ArmyInfo` words orders, arrival estimates and commanders for the map, the Military tab
     (`UI/ArmyPanel`) and the province panel, using the shared `MovementRules`.
+* Home screen (`UI/LobbyScreen`): shown while the player leads no house. There is one map:
+  `MapController.moveTo` moves it between the home screen and the game screen, and `highlight`
+  outlines the house being looked at. A click on land there picks the owner of that province.
+* Characters: `UI/CharacterPage` (a modal page; the map ignores the wheel while it is open),
+  `UI/CharacterFigure` (a figure of plain parts from `Data/Characters/CharacterLooks` and the house
+  colours, in a ViewportFrame; the house crest if it cannot be built) and `UI/Landscape` (the
+  opening screen's scenery). All presentation: nothing here is replicated state.
 * `tools/mapgen/generate_map.py` regenerates the outline block of `MapData` from the reference
   map; `tools/mapgen/build_sigils.py` regenerates `SigilArt` from `tools/mapgen/sigils/*.py`.
 

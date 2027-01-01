@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 169 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 181 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -58,11 +58,13 @@ Test infrastructure:
 | G — AI | `g_ai.spec.luau` | 20 years: no treasury ever negative, invariants hold, development increases, no rejected AI commands. AI both develops and sends envoys. Candidates within spendable gold. Player houses untouched (no developments, envoys or armies). Same seed gives an identical campaign. Trait-driven personality. Evaluation budget respected. |
 | H — Security | `h_security.spec.luau` | Malformed command names; 33 malformed payload shapes (14 of them for army commands: forged `houseId`, missing or extra fields, non-id, NaN, table and over-long ids); missing house and entities; spam rate limited with the cost charged once; storage cooldowns; save-info throttling; non-host restrictions; debug disabled in production; 2,000 fuzzed requests (army fields included, against a real army) never throw, never fail on the server and create no gold; 1,500 fuzzed army orders against real and foreign armies over five months of play keep every invariant, carry out every kind of order, raise no server error and leave every gold change in the ledger. |
 | I — Persistence | `i_persistence.spec.luau` | Fresh, 30-month and mid-march campaigns (armies marching by land and sea, waiting for ships, gathering, leaderless) round-trip through JSON exactly; a schema 1 save loads without warnings, with no armies and full levy and garrison pools sized to the saved development; 9 malformed saves and 26 malformed army, pool and house cases rejected with reasons; a save made before a retune that lowered `LevyPerDevelopment`, `MoraleMax` and `SupplyMax` loads with its pools, morale and supply lowered to the new maximums (with warnings) and plays on; content drift handled; transient failures retried with 1 s and 2 s backoff, and the attempt cap leaves storage untouched; an older session cannot overwrite a newer save; oversized saves refused; host save → play → load restores state and resyncs clients; a corrupt slot leaves the live campaign untouched; unavailable storage reported while gameplay continues; dev and prod storage names differ. |
-| J — Integration | `j_integration.spec.luau` + `tests/ui_smoke.luau` | Full session through the request and replication pipeline with the client replica (select → inspect → time → develop → envoy → pause/resume → save → play → load), plus sequence-gap and resync handling. The UI smoke test repeats the loop by clicking the real interface, including the map: drawn land, nine crests and house labels, a click on Harrenhal's land, the hover outline of the Vale, and the sub-territory border toggle. Armies: "Raise levies here (10,800 men)" on Winterfell raises `army_1` (empty pool, the button disabled, the army listed in the province); its token `Army_army_1` shows the count above Winterfell; clicking it opens the Military tab with Eddard Stark as commander (and his martial) and a gold edge on the token; Move… starts move mode, and Esc, the Roblox menu opening and a right-click each cancel it without an order; a supply tick that raises the idle army's morale moves the morale meter without rebuilding the Military tab (the Move… button is the same instance), and another one leaves Winterfell's province panel alone (the same Develop button); switching to the Map tab or hiding the panel cancels move mode, so the next click on land selects the province and sends no order; Move… and a click on Moat Cailin's land send MoveArmy without selecting the province, and the tab shows "Marching to Moat Cailin — arrives in 27 days", a toast confirms the 27 days and a dotted route with an arrowhead is drawn; zooming in twice redraws the route in the same holder with more dots, and zooming back out hides the extra dots without creating or destroying a frame; ten days into the march the dots behind the army are hidden and the estimate reads 17 days; after the time run the army stands at Moat Cailin, its route is gone and, paused, the token sits on Moat Cailin; the Military map mode (button `Mode_military`, labelled "Military") shows its legend and "Garrison …" under the holdings (hidden again in Houses mode); the top bar shows the troop total and "Troops · 1 army", and clicking it opens the Military tab; Split creates `army_2` with a second, stacked token; "Merge with Army of Winterfell (…)" joins them and removes the token; a right-click on Winterfell's land marches the army there (two legs) and Stop shortens the route to the current leg; Disband… then "Confirm disband" removes the token and route and refills the levy pools; a left click on the map selects the province and deselects the army, after which a right-click gives no order; dragging the map by a token pans it without selecting the army, while a click on it does; a right-click on the selected army's own token gives no order whatever land lies under it, and a right-click on another army's token (with the pointer over White Harbor's land) marches the selected army to that army's province, Moat Cailin; an army marching when the campaign is saved has its token (and no other) back after the load; a full snapshot in which `army_3` belongs to House Lannister rebuilds its token in Lannister's colour and clears the selection and the pending move order (the next click on land sends nothing); and after a stay in the lobby during which every army disappeared, the session change on re-entry removes the leftover token. The map camera and zoom levels (UI/MapConfig): the first view glides to Winterfell on RenderStepped, landing at the start zoom (2.15 times the whole-map view), still political, and lets go of RenderStepped; [ ] starts a glide that is part way after one frame and eases out (the first frame covers more than twice an even pace's share of the way), then lands on the whole-map view, where the frame (MapConfig.View.Bounds) fills the map area's height to the pixel and is centred horizontally, the canvas of borders sits exactly on the fills and a wheel notch out changes nothing; there a drag slides the frame sideways only, huge drags stop with the frame at the right and at the left edge of the map area, and [ ] centres it again; zoomed to 2 on Harrenhal, huge drags stop at the frame's north-west and south-east corners; a wheel notch starts a glide on RenderStepped that ends one WheelStep closer with the map point under the pointer still under it; + glides and settles one ButtonStep in, − returns, and two quick clicks on + add up to two steps; a press on the map and a pinch each stop a flight where it is; a pinch zooms by its scale about the fingers' midpoint while the map follows the midpoint; a wheel notch while dragging zooms one WheelStep and keeps the grabbed point under the moved pointer; a wheel glide still ends when the map area grows taller under it; a click on the sea clears the selection and a one-finger tap highlights the Riverlands only while the finger is down and selects the province; after a pinch the finger still down pans the map, whichever finger lifts first, and then the highlight is gone and nothing is selected, nor after a pinch or a two-finger tap whose fingers lift without moving; when the map area narrows the middle of the view stays put at the same zoom, and when it grows past the whole-map view the view refits; on the real 816 × 662 layout, four wheel notches from the whole map keep King's Landing under the pointer (still political), a pinch from the whole map keeps it between the fingers, and five notches at Pyke keep the whole frame on screen with Pyke within 60 px of the pointer; with FitMode "fill" on a 1188 × 662 area the whole-map view covers the area and is still political, and the Close level can be reached; the atlas has the same 7,256 triangles; part way into the blend zone the atlas shows through the political picture, whose transparency equals the blend, the black borders stay, and crests, house names and their halos are fading; at the atlas level the political picture, crests and house names are gone, kingdom borders in at least eight house colours replace the hidden black borders, hovering the Riverlands shows their Tully outline instead of the glow and tints exactly their atlas triangles toward Tully blue, and leaving restores them; army_3's token stands on its army's point at the political, blend, atlas and close levels, a click on it selects the army in the atlas, and focusArmy centres it; in the Realm mode at the atlas zoom the map stays political (no atlas, black borders, crests); the Terrain mode turns into the atlas when zoomed in, and at the whole-map view paints Sunspear and the Greenblood sandy (in the atlas too), Kingsgrave leaning reddish brown and Beyond the Wall near-white, with a legend of terrain types and regional looks, and the Houses mode gives the special features their own colours back. MapConfig itself: the zoom thresholds are in order (the blend starts beyond the whole-map view, the start and focus zooms are political, BorderSwitch lies between 0 and 1), the blend rises from 0 to 1 and the levels follow the zoom monotonically, every province and special feature has a lore colour, no palette colour exceeds half saturation, and the frame lies within the map and holds all the land with at least 20 units of sea on every side that is not the map's edge. The lore palette, averaged over each region weighted by area: the North reads cold grey-green, the Iron Islands grey, the Riverlands lush green, the Vale green, the Westerlands green-brown, the Reach green with gold, the Crownlands soft green, the Stormlands dark green and Dorne sand and ochre; the Neck is a dark green-brown marsh. |
+| J — Integration | `j_integration.spec.luau` + `tests/ui_smoke.luau` | Full session through the request and replication pipeline with the client replica (select → inspect → time → develop → envoy → pause/resume → save → play → load), plus sequence-gap and resync handling. The UI smoke test repeats the loop by clicking the real interface, including the map: drawn land, nine crests and house labels, a click on Harrenhal's land, the hover outline of the Vale, and the sub-territory border toggle. Armies: "Raise levies here (10,800 men)" on Winterfell raises `army_1` (empty pool, the button disabled, the army listed in the province); its token `Army_army_1` shows the count above Winterfell; clicking it opens the Military tab with Eddard Stark as commander (and his martial) and a gold edge on the token; Move… starts move mode, and Esc, the Roblox menu opening and a right-click each cancel it without an order; a supply tick that raises the idle army's morale moves the morale meter without rebuilding the Military tab (the Move… button is the same instance), and another one leaves Winterfell's province panel alone (the same Develop button); switching to the Map tab or hiding the panel cancels move mode, so the next click on land selects the province and sends no order; Move… and a click on Moat Cailin's land send MoveArmy without selecting the province, and the tab shows "Marching to Moat Cailin — arrives in 27 days", a toast confirms the 27 days and a dotted route with an arrowhead is drawn; zooming in twice redraws the route in the same holder with more dots, and zooming back out hides the extra dots without creating or destroying a frame; ten days into the march the dots behind the army are hidden and the estimate reads 17 days; after the time run the army stands at Moat Cailin, its route is gone and, paused, the token sits on Moat Cailin; the Military map mode (button `Mode_military`, labelled "Military") shows its legend and "Garrison …" under the holdings (hidden again in Houses mode); the top bar shows the troop total and "Troops · 1 army", and clicking it opens the Military tab; Split creates `army_2` with a second, stacked token; "Merge with Army of Winterfell (…)" joins them and removes the token; a right-click on Winterfell's land marches the army there (two legs) and Stop shortens the route to the current leg; Disband… then "Confirm disband" removes the token and route and refills the levy pools; a left click on the map selects the province and deselects the army, after which a right-click gives no order; dragging the map by a token pans it without selecting the army, while a click on it does; a right-click on the selected army's own token gives no order whatever land lies under it, and a right-click on another army's token (with the pointer over White Harbor's land) marches the selected army to that army's province, Moat Cailin; an army marching when the campaign is saved has its token (and no other) back after the load; a full snapshot in which `army_3` belongs to House Lannister rebuilds its token in Lannister's colour and clears the selection and the pending move order (the next click on land sends nothing); and after a stay in the lobby during which every army disappeared, the session change on re-entry removes the leftover token. The home screen: a host with a save sees their lord in his country with Continue and New game; Continue loads; back from a game the map table comes up with the one map moved onto it, ten crests and no map mode box; New game leaves the save alone; land and crest clicks pick houses (the Dreadfort Bolton, the Twins Frey) and glide to the seat clear of the panel; the panel shows lord, family, lands, gold, income and men; a house another player leads cannot be led; nothing is padded inside a scrolling frame; on a phone-sized window the panel is a bottom sheet; New game asks first when others are in; guests and hosts without a save go straight to the map table. Character pages open from the Realm tab, a commander and relatives' names, for all 52, the dead marked; every character's figure builds, and a broken one shows the crest. The map camera and zoom levels: the first view fills the width on the seat with the realms; [ ] glides to all of Westeros and back; the wide view has castle icons without names; duchies appear on scrolling closer with no two names colliding; drags, wheel, pinch and buttons keep their limits; a resize keeps the wide view wide and all of Westeros whole; tiles stay under 1024 pixels; army tokens stand on their point at every level. MapConfig itself: the zoom thresholds are in order (the start zoom shows the realms and a focus the duchies, BorderSwitch lies between 0 and 1), the blend rises from 0 to 1 and the levels follow the zoom monotonically, every province and special feature has a lore colour, no palette colour exceeds half saturation, and the frame lies within the map and holds all the land with at least 20 units of sea on every side that is not the map's edge. The lore palette, averaged over each region weighted by area: the North reads cold grey-green, the Iron Islands grey, the Riverlands lush green, the Vale green, the Westerlands green-brown, the Reach green with gold, the Crownlands soft green, the Stormlands dark green and Dorne sand and ochre; the Neck is a dark green-brown marsh. |
 | L — Military | `l_military.spec.luau` | Formulas: exact levies, garrisons and ships, growing pools at every development, lore totals and ordering (Tyrell largest; the Vale's host at least 1.3 times Dorne's; Greyjoy the smallest great host but about 200 ships, the most), fortress and city trade-offs; composition split by largest remainder (exact totals, id tie-break), halving, army speed (the head-count-weighted harmonic mean: every great host faster than plain spearmen, Dorne and the Reach fastest, the Stormlands slowest), exact leg days by road, marsh, pass, river and sea, optimal and deterministic routes (checked against Floyd–Warshall for every pair), upkeep, strength and morale. Simulation: raising (composition, emptied pool, best commander, children excluded, journal marks, events); commander ranking; calling every levy (rally first, gathering and merging on arrival into an idle army only, every unit conserved; a new order or a stop releases a gathering army); march timing to the day (Winterfell → Moat Cailin in 27 days, no replication mid-leg); re-routing keeps the current leg; stop; sea crossings (Greyjoy sails Pyke → Lannisport in 9 days, Stark and Frey cannot cross without ships, a small detachment can); ships at sea delay a second embarkation, and a waiting army ordered to the port it waits in is refused ("already at Harlaw"); split and merge conserve every man (weighted morale and supply, commander rules); disband refills pools by shortfall, never above the maximum, without gold; upkeep in the budget and once in the ledger, paid pro rata for the days in the field (disbanded after 15 days: 15/31 of a month; raised on 22 January: 10/31; all month: 18.06); supply drain, starvation attrition and recovery at home, a supply-only tick marking the army but not its house, lost men marking both; desertion; the buildings hook (`MilitaryRules.poolModifiers`, identity today; replaced in the test, it reaches the province and house views, refills, disbanding and the invariants); monthly refills (occupied provinces excepted, rounding free of floating-point noise); every rejection by code with state unchanged; event text; determinism; replication through the host into the client replica, including removals. |
 | K — World map | `k_map.spec.luau` | The great houses of 297 AC with their seats; every region references a valid house and matches a game region; 4–10 sub-territories per region, each selecting a real province of that region, with valid shades; no overlaps and region outlines that agree with their sub-territories (sampled every 9 units); required locations present, each holding on its own province's land and matching the province position; the Wall band at y 80–130 across the continent, the Gift below it, the Stepstones; sigil art for all nine houses; exact triangulation of every outline. |
 | M — Save safety | `m_save_safety.spec.luau` | A new campaign never autosaves or saves over an older save without the host confirming exactly what they were asked about; a change of host never writes into the new host's save; the host's progress is saved as they leave, also when a write is under way or fails while others play on; a write that landed despite an error is not a conflict; only the host, including a new one, hears that saving fails; a load is dropped if the host who asked has left, never writes over the save it was asked for, and waits while a departed player's progress cannot be written; neither reading save information nor a failed load allows a newer save to be replaced; a failing autosave is reported once; a change made while a save is written stays unsaved. |
 | N — Server adapters | `n_adapters.spec.luau` | The real services with stand-ins for Roblox: live servers use the production store and Studio the development one; remotes pass caller, command and payload in order and send updates; the heartbeat replicates; the autosave loop saves; shutdown saves whether it runs before or after the player is removed, and waits for a write in progress. |
+| P — New game | `p_new_game.spec.luau` | Restarts at 1 January 297 AC, paused, with nobody leading; never touches the old save, also by autosave later; refused for guests; asks first with others in; refused during a save, and until a departed host's progress is written; a save from the lobby keeps the last house led. |
+| Q — Characters | `q_characters.spec.luau` | Every character has a look; beards only on men of 16 or more; difficulty as designed and in order of starting income; children oldest first. |
 | O — Army integrity | `o_integrity.spec.luau` | Five years of raising never puts more men under arms than the realm's levy maximums; an unpaid army loses men and morale, one its house's income covers does not; no levies are raised in debt; disbanding returns men at once only to the province stood in, nobody abroad or at sea; a marching army is in the province it left until halfway; leaderless armies are given a free commander. |
 
 ## 3. Manual Studio procedures (results: [TEST_COVERAGE.md](TEST_COVERAGE.md#studio-results-recorded))
@@ -74,28 +76,28 @@ Setup:
    `[IronThrone][Campaign] started 'The Long Summer' ...` and
    `[IronThrone][Bootstrap] server ready (development, storage: ...)`.
 
-### 3.1 Start and house selection (Scenarios A, B)
-1. **Expected:** the lobby shows the title, the bookmark line and 10 house cards (8 great, then 2
-   minor), each with a shield, ruler, provinces, treasury, net income and "Available".
-2. Click House Stark. **Expected:** the right side shows the description, ruler and stats, plus a
-   "Lead House Stark" button.
-3. Click it. **Expected:** the game screen appears and the map flies to Winterfell; the top bar shows House
-   Stark, "Eddard Stark, 33", 140.0 gold, +17.9 per month, and "1 January 297 AC PAUSED".
-
-4. Open the Campaign menu and click "Change house". **Expected:** the lobby returns, House Stark
-   shows as available, and leading another house opens the game again on its seat. The campaign
-   itself is unchanged and the clock is paused. With a saved campaign, the lobby shows its date and
-   **Load** stays usable (after a few seconds at most). A guest can change house the same way.
+### 3.1 Home screen and house selection (Scenarios A, B)
+1. **Expected (no saved campaign):** the map fills the screen under the title "Iron Throne", with
+   ten crests along the bottom and a panel on the right holding your campaign and the players.
+   Nothing is cut off.
+2. Click the Dreadfort's land, then the Twins. **Expected:** the map glides to each seat and the
+   panel shows House Bolton (Hard), then House Frey, with a lord in 3D, gold, income, men, lands
+   and family.
+3. Click the Stark crest, then **Lead this house**. **Expected:** the game screen appears, the map
+   flies to Winterfell; the top bar shows House Stark's crest, "Eddard Stark, 33", 140.0 gold,
+   +17.9 per month, and "1 January 297 AC PAUSED".
+4. Open the Campaign menu and click "Change house". **Expected:** the map table returns with the
+   clock paused; the campaign is unchanged. With a saved campaign, **Load** stays usable. A guest
+   can change house the same way.
 
 ### 3.2 Map and inspection (Scenarios C, K)
-1. Fit the map ([ ]). **Expected:** Westeros fills the map area from top to bottom; each of the
+1. Click [ ]. **Expected:** Westeros fills the map area from top to bottom; each of the
    nine realms is one solid colour with its name, a grey Wall band and Gift, grey Beyond the Wall,
    no crests, a muted grey-green sea and no gaps between regions.
 2. Drag to pan, scroll to zoom, and use the + / − / [ ] buttons. **Expected:** smooth movement at
    60 frames per second (check with Shift+F5 or the MicroProfiler); borders and labels stay sharp;
    a little way in, the realms fall into named duchies (§3.13); castle names appear closer in;
-   the view cannot be zoomed out
-   past the whole-map view or panned off into empty sea.
+   the view cannot be zoomed out past all of Westeros or panned off into empty sea.
 3. Hover over land. **Expected:** the whole region gets a light outline (and zoomed in, the duchy
    brightens), and the tooltip names the region, its ruling house and the province's owner, development and
    income. Moving to the sea clears it.
@@ -310,22 +312,13 @@ No programming needed: these steps only use the game. Start a fresh campaign as 
 computer with a mouse (then repeat steps 2, 6, 11 and 12 on a phone or in the Device emulator).
 Keep the Output window open (View → Output): it must show no errors or warnings.
 
-What Part A changes about the size, so you know what to look for: the whole-map view now uses the
-full height of the map area (before, it used 98% of it, so Westeros is only about 2% larger); you
-can no longer zoom out past that view; you can no longer drag the map off into empty sea, and the
-empty sea east of the Stepstones, where Essos would be, is out of reach; and zooming glides
-smoothly. Westeros is tall and narrow and the map area is wide, so at the whole-map view there is
-still dark sea on both sides of it: that is expected. (To make Westeros cover the whole map area
-instead, see "Tuning" below.)
-1. **The first view.** Click "Lead House Stark". **Expected:** the map glides in, in under half a
-   second, from the whole of Westeros to Winterfell, showing named duchies.
-2. **The whole map.** Click [ ] (bottom right of the map). **Expected:** the map glides out until
-   Westeros fills the whole height of the map area: the snow beyond the Wall touches the top edge
-   and there is only a thin strip of sea below the tip of Dorne, with dark sea on both sides of
-   Westeros. Now scroll the mouse wheel towards you (zoom out). **Expected:** nothing happens; this
-   is the furthest view. Drag the map up and down. **Expected:** it does not move. Drag it left and
-   right. **Expected:** Westeros slides sideways but stops at the edge of the map area; it never
-   leaves the screen. Click [ ] again: it glides back to the middle.
+The map opens on the wide view, filling the width; [ ] shows all of Westeros and returns.
+1. **The first view.** Click "Lead this house" for Stark. **Expected:** the map glides to
+   Winterfell, filling the width: realms in one colour each with large names, castle icons without
+   names. Drag up and down to move between the North and Dorne.
+2. **All of Westeros.** Click [ ] (bottom right of the map). **Expected:** the map glides out until
+   Westeros fills the whole height of the map area. Scroll the wheel towards you: nothing happens;
+   this is the furthest view. Click [ ] again: it glides back to the wide view where you were.
 3. **Zooming towards the pointer.** Put the pointer on King's Landing and scroll away from you four
    or five notches. **Expected:** the map glides in smoothly (no jumps), and King's Landing stays
    under the pointer. Click [ ], put the pointer on Pyke (the Iron Islands, on the west edge of
@@ -333,7 +326,7 @@ instead, see "Tuning" below.)
    little so that Westeros stays on screen, so Pyke ends up a short way from the pointer. Zoomed
    in, hold the left button to drag the map and scroll while dragging. **Expected:** the map zooms
    and keeps following the pointer. Lines, names and icons stay crisp at every zoom, never blurry.
-4. **From realms to duchies.** Click [ ], then scroll in slowly. **Expected:** at first each realm
+4. **From realms to duchies.** From the wide view, scroll in slowly. **Expected:** at first each realm
    is one solid colour with a big name. After two or three notches the realm names fade, then each
    realm splits into duchies all at once, with no grid of lines across the land: lighter and darker shades of the same colour, with thin borders and
    the duchy's name. Your own lands have a thin gold outline around them as a whole.
@@ -342,10 +335,8 @@ instead, see "Tuning" below.)
 6. **Panning limits close in.** Zoomed in, drag the map as far as you can in every direction.
    **Expected:** it always stops with the coast and a strip of sea in view (at the top, the edge of
    the snow); on the east it stops just past the Stepstones; you can never drag into empty space.
-7. **The buttons.** Click [ ] first, then + twice, then − twice. **Expected:** each click glides
-   (about a fifth of a second), and after + + − − you are back at the whole-map view. Click +
-   three times quickly. **Expected:** it zooms in three steps without waiting for each glide.
-   Click [ ]: it glides back to the whole map.
+7. **The buttons.** Click + twice, then − twice. **Expected:** each click glides (about a fifth of
+   a second) and you end where you began. Click + three times quickly: three steps without waiting.
 8. **Map modes when zoomed in.** Zoom in and click Realm, then Relations, Wealth and Military.
    **Expected:** these keep their flat data colours with duchy borders at every zoom. Click
    Terrain. **Expected:** the land's own colours and, zoomed in, an atlas with a pale sea and
@@ -360,8 +351,8 @@ instead, see "Tuning" below.)
    province panel click a neighbouring province; in the Realm tab click one of your holdings.
    **Expected:** each time the map glides to it.
 11. **Hiding the panel.** Zoomed in, click "Hide panel", then "Show panel". **Expected:** the map
-   area widens and narrows again, and the place in the middle of the map stays in the middle. At
-   the whole-map view, hiding the panel keeps Westeros filling the height.
+   area widens and narrows again, and the place in the middle of the map stays in the middle. The
+   wide view stays filling the width; all of Westeros stays whole.
 12. **Touch (phone or Device emulator).** Drag with one finger. **Expected:** the map pans within
    the same limits. Pinch with two fingers over King's Landing. **Expected:** the map zooms about
    the point between your fingers (near Westeros's edges it slides a little to stay on screen);
@@ -373,13 +364,25 @@ instead, see "Tuning" below.)
    fading zone several times. **Expected:** the frame rate stays smooth, with no hitch when the
    borders switch; on a phone, no noticeable stutter.
 
-Tuning (optional): every number used above (where the fading starts and ends, how far the map
-zooms, the glide times, the colours of the land) is in
+Tuning (optional): every number used above (where the duchies appear, how far the map zooms, the
+start view, the castle names, the glide times, the colours of the land) is in
 `src/StarterPlayer/StarterPlayerScripts/UI/MapConfig.luau`, each with a comment saying what it
-does. The zoom levels count from the whole-map view (2.3 = zoomed in 2.3 times from it). To make
-Westeros cover the whole map area, change the one line `FitMode = "height" :: FitMode` to
-`FitMode = "fill" :: FitMode`: the whole-map view then fills the map area's width, the top and
-bottom of Westeros are off screen (drag up and down to see them) and it is still the political
-map. After changing anything, run `./scripts/verify.sh`.
+does. The zoom levels count from the wide view (1.5 = zoomed in 1.5 times from it). After changing
+anything, run `./scripts/verify.sh`.
+
+### 3.14 Opening screen, New game and character pages
+The opening screen needs a save from an earlier session, so it needs real DataStores: publish the
+place, then turn on Game Settings → Security → "Enable Studio Access to API Services".
+1. Lead a house, press Resume for a moment, open Campaign → Save, stop, press Play again.
+   **Expected:** your lord stands in his country with Continue and New game.
+2. Press New game, then lead a house. **Expected:** 1 January 297 AC. Stop, Play, press Continue.
+   **Expected:** the old save loads.
+3. Open a character page from the Realm tab, then a relative's. **Expected:** the 3D figure, facts
+   and family; a dead relative shows the year of death.
+4. In Test → Clients and Servers with 2 players: the second player leads a house, the first presses
+   New game. **Expected:** it asks first; Cancel changes nothing; Start new game returns both to
+   the map table.
+5. Device emulator (a phone): **Expected:** the house panel is a sheet along the bottom and nothing
+   is cut off.
 
 Record the results of §3 in this file when performed (date, Studio version, pass/fail notes).
