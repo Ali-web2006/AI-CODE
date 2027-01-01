@@ -120,6 +120,14 @@ local function build(characterId: string)
 			local model, problem = create(characterId, items, outfit == #outfits and attempt == 2)
 			if model then
 				model.Name = characterId
+				-- A model does not reach players in one piece: this tells them what a whole one holds.
+				local parts = 0
+				for _, piece in model:GetDescendants() do
+					if piece:IsA("BasePart") then
+						parts += 1
+					end
+				end
+				model:SetAttribute("Parts", parts)
 				model.Parent = ReplicatedStorage:WaitForChild("CharacterAvatars")
 				return
 			end

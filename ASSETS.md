@@ -137,7 +137,7 @@ of some houses' man, woman or child set have no wearer yet.
 | 9244024443 | Side Part - Red | Hair | Roblox | Edmure |
 | 97459363580465 | Fluffy Curly Beard (Ginger) | Face | Crusader Kings Official | Edmure |
 | 7062104408 | White Slicked back hair | Hair | Willowthedumb | Jon Arryn |
-| 97669014490304 | grey grandpa beard | Face | WhoseTrade | Jon Arryn |
+| 17813927175 | Full Beard [WHITE] | Face | Midnight Customs | Jon Arryn |
 | 82947303112753 | Ice blue Winter ranger fur tunic | Jacket | Blue infinity studios | Jon Arryn, Arryn children |
 | 9614770900 | Military Boots - Gray - Left | LeftShoe | Roblox | Jon Arryn, Walder, Arryn men, Arryn children, Frey men, Frey children |
 | 9614772565 | Military Boots - Gray - Right | RightShoe | Roblox | Jon Arryn, Walder, Arryn men, Arryn children, Frey men, Frey children |

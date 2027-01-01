@@ -458,7 +458,7 @@ CharacterAvatars.Characters = {
 		scales = { height = 1.01, width = 1, depth = 1, head = 1, bodyType = 0, proportion = 0 },
 		items = join(MAN, FACE.blue, {
 			{ id = 7062104408, kind = "Hair", name = "White Slicked back hair", creator = "Willowthedumb" },
-			{ id = 97669014490304, kind = "Face", name = "grey grandpa beard", creator = "WhoseTrade", beard = true },
+			{ id = 17813927175, kind = "Face", name = "Full Beard [WHITE]", creator = "Midnight Customs", beard = true },
 			{ id = 82947303112753, kind = "Jacket", name = "Ice blue Winter ranger fur tunic", creator = "Blue infinity studios", order = 5 },
 			{ id = 9120251003, kind = "Pants", name = "Wetsuit Pants - Black", creator = "Roblox", order = 2 },
 			{ id = 9614770900, kind = "LeftShoe", name = "Military Boots - Gray - Left", creator = "Roblox", order = 3 },

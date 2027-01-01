@@ -91,8 +91,9 @@ Setup:
    face. Cersei takes a moment the first time (built when first opened).
 2b. From each ruler's page open every name under Family and **Others of House …**. **Expected:**
    everyone is an avatar with hair (and a beard where they have one) in house colours; children are
-   clearly smaller than adults, Rickon smallest, Tyrion short; feet on the ground. Each takes a
-   moment the first time.
+   clearly smaller than adults, Rickon smallest, Tyrion short; feet on the ground. The first time
+   the crest and "Loading…" show for a few seconds, then the whole figure at once; the panel is
+   never empty.
 2c. Read the Output window for `[IronThrone][Avatars]`. **Expected:** nothing. A line there names a
    character whose item did not load and who is therefore in plain clothes.
 3. Click the Stark crest, then **Lead this house**. **Expected:** the game screen appears, the map

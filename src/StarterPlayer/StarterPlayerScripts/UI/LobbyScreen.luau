@@ -286,9 +286,11 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 		skyGradient.Color = Landscape.sky(regionId)
 		CharacterFigure.stage(scene, Vector3.new(0, 3.0, -14.5), Vector3.new(0, 2.35, 0), 36) -- clear of the text below
 		Landscape.model(regionId).Parent = scene
-		local oldCrest = (scene.Parent :: Instance):FindFirstChild("Crest")
-		if oldCrest then
-			oldCrest:Destroy()
+		for _, name in { "Crest", "Loading" } do -- the last lord's stand-ins
+			local old = (scene.Parent :: Instance):FindFirstChild(name)
+			if old then
+				old:Destroy()
+			end
 		end
 		if lord and summary then
 			CharacterFigure.place(scene, lord, summary.date, { size = UDim2.fromOffset(160, 192), anchorPoint = Vector2.new(0.5, 0.5), position = UDim2.fromScale(0.5, 0.55), parent = scene.Parent, zIndex = 3, name = "Crest" })

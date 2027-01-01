@@ -101,6 +101,7 @@ end
 
 function UIController.start()
 	CharacterFigure.requestAvatar = NetClient.requestAvatar
+	CharacterFigure.preload()
 	hideDefaultCoreGui()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 

@@ -441,7 +441,9 @@ field by field).
   asks (remote `Avatar`, a character id; the service ignores anything that is not a listed avatar or
   is already built). Family members' clothes come from `CharacterAvatars.HouseOutfits`. If an item fails or is left off, the character is built in plain Roblox
   clothes. `UI/CharacterFigure` copies the model into a ViewportFrame with a WorldModel (needed for
-  joints and animation) and shows the house crest until it arrives.
+  joints and animation) once all of it has arrived (the server puts the part count on it) and its
+  meshes and textures have downloaded; until then it shows the house crest and a loading note.
+  Built avatars are downloaded ahead.
 * `tools/mapgen/generate_map.py` regenerates the outline block of `MapData` from the reference
   map; `tools/mapgen/build_sigils.py` regenerates `SigilArt` from `tools/mapgen/sigils/*.py`.
 

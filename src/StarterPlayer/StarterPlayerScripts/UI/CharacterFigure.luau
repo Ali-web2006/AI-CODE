@@ -8,6 +8,7 @@
 	`place` stands it in one of yours; both show the house crest while there is nothing to show.
 ]]
 
+local ContentProvider = game:GetService("ContentProvider")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CharacterAvatars = require(ReplicatedStorage.Shared.Data.Characters.CharacterAvatars)
@@ -171,7 +172,7 @@ function CharacterFigure.model(character: { [string]: any }, now: GameTypes.Date
 end
 
 -- Lights a ViewportFrame so the parts read as solid shapes, and gives it a camera.
-function CharacterFigure.stage(viewport: ViewportFrame, position: Vector3, target: Vector3, fieldOfView: number)
+function CharacterFigure.stage(viewport: ViewportFrame, position: Vector3, target: Vector3, fieldOfView: number): Camera
 	viewport.Ambient = Color3.fromRGB(150, 140, 130)
 	viewport.LightColor = Color3.fromRGB(255, 244, 224)
 	viewport.LightDirection = Vector3.new(-0.4, -0.7, 0.6) -- from above, in front
@@ -180,17 +181,70 @@ function CharacterFigure.stage(viewport: ViewportFrame, position: Vector3, targe
 	camera.CFrame = CFrame.lookAt(position, target)
 	camera.Parent = viewport
 	viewport.CurrentCamera = camera
+	return camera
 end
 
 -- Asks for an avatar nobody has built yet; UIController wires it to the server.
 CharacterFigure.requestAvatar = function(_characterId: string) end
 
--- Runs `use` with a copy of the character's avatar, now or when the server has built it.
+-- Avatars that have wholly arrived and been downloaded, so they can be copied at once.
+local ready: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+local function countParts(model: Instance): number
+	local count = 0
+	for _, piece in model:GetDescendants() do
+		if piece:IsA("BasePart") then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- A built avatar can reach a player piece by piece, and before its meshes and textures have
+-- downloaded; copied too soon it draws as nothing. Runs `use` once both are done.
+local function whenReady(source: Instance, use: () -> ())
+	if ready[source] then
+		use()
+		return
+	end
+	task.spawn(function()
+		local expected = (source:GetAttribute("Parts") :: number?) or 0
+		local patience = 15 -- seconds, then show what there is
+		while countParts(source) < expected and patience > 0 do
+			patience -= task.wait()
+		end
+		pcall(function()
+			ContentProvider:PreloadAsync({ source })
+		end)
+		ready[source] = true
+		use()
+	end)
+end
+
+-- Downloads avatars as the server builds them, so that pages open with them ready.
+function CharacterFigure.preload()
+	local folder = ReplicatedStorage:WaitForChild("CharacterAvatars")
+	local function fetch(model: Instance)
+		whenReady(model, function() end)
+	end
+	for _, model in folder:GetChildren() do
+		fetch(model)
+	end
+	folder.ChildAdded:Connect(fetch)
+end
+
+-- Runs `use` with a copy of the character's avatar, once the server has built it and it has
+-- reached this player.
 local function whenBuilt(characterId: string, use: (Model) -> ())
 	local folder = ReplicatedStorage:WaitForChild("CharacterAvatars")
+	local function copy(source: Instance)
+		whenReady(source, function()
+			use(source:Clone() :: Model)
+		end)
+	end
 	local built = folder:FindFirstChild(characterId)
 	if built then
-		use(built:Clone() :: Model)
+		copy(built)
 		return
 	end
 	local connection: RBXScriptConnection? = nil
@@ -199,7 +253,7 @@ local function whenBuilt(characterId: string, use: (Model) -> ())
 			if connection then
 				connection:Disconnect()
 			end
-			use(child:Clone() :: Model)
+			copy(child)
 		end
 	end)
 	CharacterFigure.requestAvatar(characterId) -- after listening, so the answer is not missed
@@ -228,39 +282,69 @@ local function standAvatar(model: Model, world: WorldModel)
 	end
 end
 
--- Stands the character's figure in `viewport`. While an avatar is on its way, or if a figure cannot
--- be built, the house crest is shown instead, made with the `crest` options of SigilView.
-function CharacterFigure.place(viewport: ViewportFrame, character: { [string]: any }, now: GameTypes.Date, crest: { [string]: any }): GuiObject?
+-- The note shown over the crest while an avatar is on its way.
+local function loadingNote(crest: { [string]: any }): TextLabel
+	local note = UI.label({ text = "Loading…", size = 14, color = Theme.Colors.TextOnDark, align = Enum.TextXAlignment.Center, parent = crest.parent })
+	note.Name = "Loading"
+	note.AnchorPoint = Vector2.new(0.5, 0.5)
+	note.Position = crest.position or UDim2.fromScale(0.5, 0.5)
+	note.Size = UDim2.fromOffset(96, 26)
+	note.BackgroundColor3 = Theme.Colors.Chrome
+	note.BackgroundTransparency = 0.15
+	note.ZIndex = (crest.zIndex or 1) + 2 -- over the crest and the view it stands in for
+	return note
+end
+
+-- Stands the character's figure in `viewport`. While an avatar is on its way the house crest, made
+-- with the `crest` options of SigilView, is shown with a loading note; a figure that cannot be built
+-- leaves the crest.
+function CharacterFigure.place(viewport: ViewportFrame, character: { [string]: any }, now: GameTypes.Date, crest: { [string]: any })
 	if CharacterAvatars.Characters[character.id] then
 		local world = UI.create("WorldModel", { Name = "Avatar", Parent = viewport }) :: WorldModel
-		local waiting: GuiObject? = SigilView.new(character.houseId, crest)
+		local stand_in: { GuiObject } = { SigilView.new(character.houseId, crest), loadingNote(crest) }
 		whenBuilt(character.id, function(model)
 			if world.Parent == nil then
 				return -- the screen has moved on
 			end
-			if waiting then
-				waiting:Destroy()
-				waiting = nil
+			for _, gui in stand_in do
+				gui:Destroy()
 			end
 			standAvatar(model, world)
 		end)
-		return waiting
+		return
 	end
 	local ok, result = pcall(CharacterFigure.model, character, now)
 	if ok then
 		result.Parent = viewport
-		return nil
+		return
 	end
 	warn(`[IronThrone][UI] figure of '{character.id}' could not be built: {result}`)
-	return SigilView.new(character.houseId, crest)
+	SigilView.new(character.houseId, crest)
+end
+
+-- Studs that must stay in view to each side: the broadest lord's arms.
+local HALF_WIDTH = 2.5
+
+-- Backs the camera off a tall, narrow view until the arms are inside it.
+local function fitWidth(viewport: ViewportFrame, camera: Camera)
+	local function fit()
+		local size = viewport.AbsoluteSize
+		if size.X <= 0 or size.Y <= 0 then
+			return
+		end
+		local distance = math.max(-CharacterFigure.CameraPosition.Z, HALF_WIDTH * size.Y / (size.X * math.tan(math.rad(FIELD_OF_VIEW / 2))))
+		camera.CFrame = CFrame.lookAt(Vector3.new(0, CharacterFigure.CameraPosition.Y, -distance), CharacterFigure.CameraTarget)
+	end
+	viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
 end
 
 -- The figure in its own view named `Figure_<id>`; `props` are its GUI properties.
 function CharacterFigure.view(character: { [string]: any }, now: GameTypes.Date, props: { [string]: any }): GuiObject
 	local frame = UI.create("Frame", { Name = `Figure_{character.id}`, BackgroundTransparency = 1, BorderSizePixel = 0 }) :: Frame
 	local viewport = UI.create("ViewportFrame", { Name = "Scene", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = frame }) :: ViewportFrame
-	CharacterFigure.stage(viewport, CharacterFigure.CameraPosition, CharacterFigure.CameraTarget, FIELD_OF_VIEW)
-	CharacterFigure.place(viewport, character, now, { size = UDim2.fromScale(1, 1), parent = frame })
+	fitWidth(viewport, CharacterFigure.stage(viewport, CharacterFigure.CameraPosition, CharacterFigure.CameraTarget, FIELD_OF_VIEW))
+	CharacterFigure.place(viewport, character, now, { size = UDim2.fromScale(1, 1), anchorPoint = Vector2.new(0.5, 0.5), position = UDim2.fromScale(0.5, 0.5), parent = frame })
 	for key, value in props do
 		(frame :: any)[key] = value
 	end

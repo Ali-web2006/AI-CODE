@@ -304,7 +304,18 @@ local viewportChanged = newSignal()
 function camera:GetPropertyChangedSignal()
 	return viewportChanged
 end
+local downloads = { held = false, asked = {} }
 local services = {
+	ContentProvider = {
+		PreloadAsync = function(_, list)
+			for _, instance in list do
+				downloads.asked[instance.Name] = true
+			end
+			while downloads.held do
+				task.wait()
+			end
+		end,
+	},
 	Players = {
 		LocalPlayer = {
 			Name = "Tester",
@@ -2343,6 +2354,48 @@ local function avatarChecks()
 	end
 	check(small == #CharacterAvatars.HouseOutfits.stark.child and scaled, "a small child is built small, with a child's head, in the house's child clothes")
 
+	-- Downloads. The rulers' are asked for as soon as the server has built them.
+	local asked = 0
+	for _, house in Content0.getBookmark("long_summer_297").houses do
+		asked += if downloads.asked[house.rulerId] then 1 else 0
+	end
+	check(asked == 10, `every ruler's meshes and textures are downloaded ahead ({asked})`)
+	local function loading(view): boolean
+		return view:FindFirstChild("Loading") ~= nil
+	end
+	local function standing(view, characterId: string): boolean
+		return view:FindFirstChild("Scene", true):FindFirstChildOfClass("WorldModel"):FindFirstChild(characterId) ~= nil
+	end
+	local parts = 0
+	for _, piece in folder:FindFirstChild("catelyn_tully"):GetDescendants() do
+		parts += if piece:IsA("BasePart") then 1 else 0
+	end
+	check(parts > 0 and folder:FindFirstChild("catelyn_tully"):GetAttribute("Parts") == parts, "the server says how many parts each avatar has")
+
+	downloads.held = true
+	local sansa = CharacterFigure.view(store:character("sansa_stark"), now, {})
+	letBuildsFinish()
+	check(not standing(sansa, "sansa_stark") and loading(sansa) and sansa:FindFirstChild("Sigil_stark") ~= nil,
+		"while an avatar downloads, the crest and a loading note stay up")
+	downloads.held = false
+	letBuildsFinish()
+	check(standing(sansa, "sansa_stark") and not loading(sansa) and sansa:FindFirstChild("Sigil_stark") == nil, "and then she takes their place")
+
+	-- A model that reaches the player a piece at a time.
+	local partial = folder:FindFirstChild("eddard_stark"):Clone()
+	partial.Name = "bran_stark"
+	partial:SetAttribute("Parts", 2)
+	local head = partial:FindFirstChild("Head")
+	head.Parent = nil
+	partial.Parent = folder
+	local bran = CharacterFigure.view(store:character("bran_stark"), now, {})
+	letBuildsFinish()
+	check(not standing(bran, "bran_stark") and loading(bran), "a model that has only partly arrived is not shown")
+	head.Parent = partial
+	letBuildsFinish()
+	check(standing(bran, "bran_stark") and not loading(bran) and bran:FindFirstChild("Scene", true):FindFirstChildOfClass("WorldModel"):FindFirstChild("bran_stark"):FindFirstChild("Head") ~= nil,
+		"it is shown once whole")
+
 	-- Someone with no avatar (none today) would still get the block figure.
 	local kept = CharacterAvatars.Characters.kevan_lannister
 	CharacterAvatars.Characters.kevan_lannister = nil
@@ -2358,6 +2411,15 @@ local function avatarChecks()
 	local bottom = position.Y + math.tan(pitch - half) * math.abs(position.Z)
 	local top = position.Y + math.tan(pitch + half) * math.abs(position.Z)
 	check(bottom <= -1 and top >= 6.2, `the boots are clear of the picture's edge (it shows {string.format("%.2f", bottom)} to {string.format("%.2f", top)} studs)`)
+	-- The character page's picture is tall and narrow: the arms must stay inside it too.
+	local narrow = block:FindFirstChild("Scene", true)
+	sizeOverrides[narrow] = roblox.Vector2.new(316, 636)
+	narrow:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+	position, look = camera.CFrame.Position, camera.CFrame.LookVector
+	pitch = math.atan2(look.Y, math.sqrt(look.X ^ 2 + look.Z ^ 2))
+	local side = math.tan(half) * math.abs(position.Z) * 316 / 636
+	bottom = position.Y + math.tan(pitch - half) * math.abs(position.Z)
+	check(side >= 2.4 and bottom <= -1, `a narrow picture still holds the broadest lord ({string.format("%.2f", side)} studs each side)`)
 
 	table.clear(brokenAssets) -- the later checks open everyone, with a whole catalogue
 end
