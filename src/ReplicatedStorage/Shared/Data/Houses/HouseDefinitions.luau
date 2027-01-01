@@ -9,6 +9,9 @@
 
 	courtUpkeep: base monthly cost of the house's court, before trait modifiers.
 
+	difficulty: how hard the house is to lead from the start, by its starting income (shown on the
+	house panel).
+
 	liege: the great house a minor house is sworn to. So far only the map reads it (a vassal's land
 	shows as part of its liege's realm); taxes, levies and rebellion come with the feudal milestone.
 
@@ -31,6 +34,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 178, 184, 186 },
 		heraldry = { field = { 196, 200, 204 }, charge = { 70, 78, 86 }, division = "chief", monogram = "S" },
 		courtUpkeep = 3,
+		difficulty = "medium",
 		playable = true,
 	},
 	{
@@ -45,6 +49,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 158, 74, 66 },
 		heraldry = { field = { 142, 27, 27 }, charge = { 212, 167, 58 }, division = "plain", monogram = "L" },
 		courtUpkeep = 4,
+		difficulty = "easy",
 		playable = true,
 	},
 	{
@@ -59,6 +64,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 181, 162, 80 },
 		heraldry = { field = { 214, 172, 48 }, charge = { 30, 30, 30 }, division = "plain", monogram = "B" },
 		courtUpkeep = 6,
+		difficulty = "easy",
 		playable = true,
 	},
 	{
@@ -73,6 +79,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 100, 140, 88 },
 		heraldry = { field = { 78, 122, 58 }, charge = { 217, 184, 72 }, division = "bordure", monogram = "T" },
 		courtUpkeep = 4,
+		difficulty = "easy",
 		playable = true,
 	},
 	{
@@ -87,6 +94,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 188, 132, 80 },
 		heraldry = { field = { 200, 105, 43 }, charge = { 156, 42, 32 }, division = "pale", monogram = "M" },
 		courtUpkeep = 3,
+		difficulty = "medium",
 		playable = true,
 	},
 	{
@@ -101,6 +109,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 94, 154, 162 },
 		heraldry = { field = { 92, 134, 176 }, charge = { 241, 238, 228 }, division = "fess", monogram = "A" },
 		courtUpkeep = 3,
+		difficulty = "medium",
 		playable = true,
 	},
 	{
@@ -115,6 +124,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 78, 106, 150 },
 		heraldry = { field = { 47, 92, 138 }, charge = { 155, 45, 45 }, division = "fess", monogram = "T" },
 		courtUpkeep = 3,
+		difficulty = "medium",
 		playable = true,
 	},
 	{
@@ -129,6 +139,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 96, 98, 102 },
 		heraldry = { field = { 43, 43, 43 }, charge = { 197, 164, 74 }, division = "plain", monogram = "G" },
 		courtUpkeep = 3,
+		difficulty = "hard",
 		playable = true,
 	},
 	{
@@ -144,6 +155,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 156, 140, 108 },
 		heraldry = { field = { 139, 133, 119 }, charge = { 46, 74, 122 }, division = "quarterly", monogram = "F" },
 		courtUpkeep = 1.5,
+		difficulty = "hard",
 		playable = true,
 	},
 	{
@@ -159,6 +171,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		mapColor = { 168, 92, 110 },
 		heraldry = { field = { 34, 30, 32 }, charge = { 201, 143, 143 }, division = "pale", monogram = "B" },
 		courtUpkeep = 1.5,
+		difficulty = "hard",
 		playable = true,
 	},
 }

@@ -1,0 +1,58 @@
+-- Scenario Q — Characters on screen: everyone has a look for their 3D figure, and every house a
+-- starting difficulty.
+
+return function(t)
+	local fx, expect = t.fx, t.expect
+	local Content = fx.Content
+	local CharacterLooks = t.vr.require("ReplicatedStorage.Shared.Data.Characters.CharacterLooks")
+	local CharacterRules = t.vr.require("ReplicatedStorage.Shared.Rules.CharacterRules")
+	local bookmark = Content.getBookmark(fx.GameConfig.DefaultBookmarkId)
+
+	t.test("every character has a look, and no look is left over", function()
+		local count = 0
+		for _, character in bookmark.characters do
+			count += 1
+			local look = CharacterLooks[character.id]
+			expect.truthy(look ~= nil, `{character.id} has a look`)
+			for _, field in { "build", "hair", "hairColor", "beard", "skin" } do
+				expect.truthy(type(look[field]) == "string", `{character.id} {field}`)
+			end
+		end
+		local looks = 0
+		for _ in CharacterLooks do
+			looks += 1
+		end
+		expect.equal(count, 52)
+		expect.equal(looks, count)
+	end)
+
+	t.test("beards only grow on men of sixteen or more", function()
+		for _, character in bookmark.characters do
+			if CharacterLooks[character.id].beard ~= "none" then
+				expect.equal(character.sex, "male", character.id)
+				expect.truthy(CharacterRules.age(character, bookmark.startDate) >= 16, `{character.id} is old enough`)
+			end
+		end
+	end)
+
+	t.test("difficulty is as designed and follows starting income", function()
+		local wanted = {
+			easy = { "tyrell", "lannister", "baratheon" },
+			medium = { "stark", "arryn", "tully", "martell" },
+			hard = { "frey", "greyjoy", "bolton" },
+		}
+		local sim = fx.newSim()
+		local Economy = t.vr.require("ServerScriptService.Simulation.Economy")
+		local lowest, highest = {}, {}
+		for level, houseIds in wanted do
+			lowest[level], highest[level] = math.huge, -math.huge
+			for _, houseId in houseIds do
+				expect.equal(Content.houses[houseId].difficulty, level, houseId)
+				local net = Economy.budgetFor(sim:context(), houseId).net
+				lowest[level], highest[level] = math.min(lowest[level], net), math.max(highest[level], net)
+			end
+		end
+		expect.truthy(lowest.easy > highest.medium and lowest.medium > highest.hard, "richer houses are the easier ones")
+		expect.equal(#Content.houseIds, 10)
+	end)
+end

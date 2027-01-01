@@ -106,6 +106,7 @@ export type HouseDefinition = {
 	heraldry: Heraldry,
 	courtUpkeep: number,
 	playable: boolean,
+	difficulty: "easy" | "medium" | "hard",
 }
 
 export type TraitModifiers = {

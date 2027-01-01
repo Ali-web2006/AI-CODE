@@ -1956,6 +1956,38 @@ if change then
 	check(store:myHouseId() == "lannister" and guiRoot().Root.Game.Visible, "another house can then be led")
 end
 
+-- The lords' 3D figures ---------------------------------------------------------------------------
+local function figureChecks()
+	local CharacterFigure = requirePath("StarterPlayer.StarterPlayerScripts.UI.CharacterFigure")
+	local now = store.campaign.clock.date
+	local PARTS = { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg" }
+	local built, broken = 0, {}
+	for characterId, character in store.campaign.characters do
+		local model = CharacterFigure.model(character, now)
+		local whole = true
+		for _, name in PARTS do
+			whole = whole and model:FindFirstChild(name) ~= nil
+		end
+		local view = CharacterFigure.view(character, now, {})
+		if whole and view.ClassName == "ViewportFrame" and view.Name == `Figure_{characterId}` then
+			built += 1
+		else
+			table.insert(broken, characterId)
+		end
+	end
+	check(built == 52 and #broken == 0, `every character has a 3D figure ({built}; broken: {table.concat(broken, ", ")})`)
+	local function headHeight(characterId: string): number
+		return CharacterFigure.model(store:character(characterId), now):FindFirstChild("Head").CFrame.Position.Y
+	end
+	check(headHeight("rickon_stark") < headHeight("eddard_stark") - 1, "a small child stands much shorter than a grown man")
+	local errorsBefore = #handlerErrors
+	local fallback = CharacterFigure.view({ id = "nobody", houseId = "stark" }, now, {})
+	check(fallback.Name == "Sigil_stark", "a figure that cannot be built shows the house crest instead")
+	check(#handlerErrors == errorsBefore + 1, "and says so in the output")
+	table.remove(handlerErrors)
+end
+figureChecks()
+
 -- Wrap up -----------------------------------------------------------------------------------------
 task.wait(0) -- let spawned threads settle
 for _, line in serverLog do
