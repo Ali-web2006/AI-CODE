@@ -37,9 +37,9 @@ has to become campaign state.
 
 **Built ahead of M3 at the director's request** (design:
 [superpowers/specs](superpowers/specs/2026-12-31-home-screen-and-bigger-map-design.md)): the new
-home screen, character pages with 3D figures, New game and the wide map view. The ten rulers and
-Cersei are R15 avatars (batch 1); the family members follow (batch 2) if batch 1 is accepted.
-Studio check pending.
+home screen, character pages with 3D figures, New game and the wide map view. All 52
+characters are R15 avatars (rulers accepted by the director; the family, batch 2, to be checked in
+Studio).
 The design's later steps, in its order: a 3D test of Winterfell and Sunspear; a duchy chart and a
 redrawn map of about 60 duchies; 3D Westeros with castles; marriage, children, death and heirs;
 loyalty between lords, then war. Their place against M3-M9 is not yet decided.

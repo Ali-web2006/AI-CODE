@@ -194,12 +194,14 @@ function CharacterPage.mount(parent: GuiObject, ctx: any): CharacterPage
 
 		UI.sectionHeader("Family", next_(), content)
 		local relatives = 0
+		local linked: { [string]: boolean } = { [character.id] = true }
 		local function link(relativeId: string?, relation: string)
 			local relative = relativeId and store:character(relativeId)
 			if not relative then
 				return
 			end
 			relatives += 1
+			linked[relative.id] = true
 			local status = if relative.alive then `age {CharacterRules.age(relative :: any, now)}` else `died {relative.deathDate.year} AC`
 			local button = UI.create("TextButton", {
 				Name = `Relative_{relative.id}`,
@@ -227,6 +229,21 @@ function CharacterPage.mount(parent: GuiObject, ctx: any): CharacterPage
 		end
 		if relatives == 0 then
 			UI.label({ text = "No close family.", color = Colors.InkMuted, order = next_(), parent = content })
+		end
+
+		-- The rest of the house (brothers, sisters, uncles), so that every page can be reached.
+		local others: { string } = {}
+		for id, other in store.campaign.characters do
+			if other.houseId == character.houseId and not linked[id] then
+				table.insert(others, id)
+			end
+		end
+		table.sort(others)
+		if house and #others > 0 then
+			UI.sectionHeader(`Others of {house.name}`, next_(), content)
+			for _, id in others do
+				link(id, if store.campaign.characters[id].sex == "male" then "kinsman" else "kinswoman")
+			end
 		end
 	end
 

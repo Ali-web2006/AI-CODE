@@ -44,41 +44,102 @@ return function(t)
 
 	local CLOTHES = { Shirt = true, Sweater = true, Jacket = true, Pants = true, DressSkirt = true, Shorts = true }
 
-	t.test("the ten rulers and Cersei are real avatars, every item listed with its maker", function()
-		local CharacterAvatars = t.vr.require("ReplicatedStorage.Shared.Data.Characters.CharacterAvatars")
-		local wanted = { "cersei_lannister" }
-		for _, house in t.vr.require("ReplicatedStorage.Shared.Data.Content").getBookmark("long_summer_297").houses do
-			table.insert(wanted, house.rulerId)
-		end
-		table.sort(wanted)
-		local names, heads = {}, {}
-		for characterId in CharacterAvatars.Characters do
-			table.insert(names, characterId)
-		end
-		table.sort(names)
-		expect.equal(table.concat(names, ","), table.concat(wanted, ","))
-		for characterId, avatar in CharacterAvatars.Characters do
+	local Avatars = t.vr.require("ReplicatedStorage.Shared.Data.Characters.CharacterAvatars")
+	local Content = t.vr.require("ReplicatedStorage.Shared.Data.Content")
+	local bookmark = Content.getBookmark("long_summer_297")
+
+	local function age(character): number
+		local died = character.deathDate and character.deathDate.year
+		return (died or bookmark.startDate.year) - character.birthDate.year
+	end
+
+	local function wellListed(where: string, item)
+		assert(item.id > 0 and item.id % 1 == 0, `{where}: '{item.name}' has no real item id`)
+		assert(item.name ~= "" and item.creator ~= "", `{where}: item {item.id} lacks its name or maker`)
+	end
+
+	t.test("everyone is a real avatar, every item listed with its maker", function()
+		local count, heads = 0, {}
+		for _, character in bookmark.characters do
+			local characterId = character.id
+			local avatar = Avatars.Characters[characterId]
+			assert(avatar, `{characterId} has no avatar`)
+			count += 1
 			local look = CharacterLooks[characterId]
-			local hair, beard, clothes = 0, 0, 0
+			local hair, beard, clothes, kinds = 0, 0, 0, {}
 			for _, item in avatar.items do
-				assert(item.id > 0 and item.id % 1 == 0, `{characterId}: '{item.name}' has no real item id`)
-				assert(item.name ~= "" and item.creator ~= "", `{characterId}: item {item.id} lacks its name or maker`)
+				wellListed(characterId, item)
+				assert(not kinds[item.kind], `{characterId} wears two of {item.kind}`)
+				kinds[item.kind] = true
 				hair += if item.kind == "Hair" then 1 else 0
 				beard += if item.beard then 1 else 0
 				clothes += if CLOTHES[item.kind] then 1 else 0
-				if item.kind == "Head" and characterId ~= "cersei_lannister" then
+				if item.kind == "Head" then
 					heads[item.id] = true
 				end
 			end
+			assert(kinds.Head and kinds.Torso, `{characterId} is not a whole person`)
 			assert((hair > 0) == (look.hair ~= "shaved"), `{characterId}: hair does not follow the look`)
 			assert((beard > 0) == (look.beard ~= "none"), `{characterId}: beard does not follow the look`)
 			assert(clothes >= 1, `{characterId} needs layered clothing`)
 		end
+		expect.equal(count, 52)
 		local different = 0
 		for _ in heads do
 			different += 1
 		end
-		assert(different >= 8, `the ten lords share too few faces ({different} different heads)`)
+		assert(different >= 20, `too few faces ({different} different heads)`)
+	end)
+
+	t.test("each house has its own man's, woman's and child's clothes", function()
+		for houseId in bookmark.houses do
+			local outfits = Avatars.HouseOutfits[houseId]
+			assert(outfits, `{houseId} has no outfits`)
+			for _, wears in { "man", "woman", "child" } do
+				local clothes = 0
+				for _, item in outfits[wears] do
+					wellListed(`{houseId} {wears}`, item)
+					assert(Avatars.Clothing[item.kind], `{houseId} {wears}: '{item.name}' is not clothing`)
+					clothes += if CLOTHES[item.kind] then 1 else 0
+				end
+				assert(clothes >= 1, `{houseId} {wears} has no layered clothing`)
+			end
+		end
+	end)
+
+	t.test("family members wear their house's clothes, children small and in children's", function()
+		local family, tallest_child, shortest_man = 0, 0, math.huge
+		for _, character in bookmark.characters do
+			local characterId = character.id
+			local avatar = Avatars.Characters[characterId]
+			local child = age(character) <= 12
+			if not child and character.sex == "male" and characterId ~= "tyrion_lannister" then
+				shortest_man = math.min(shortest_man, avatar.scales.height)
+			end
+			if avatar.wears then
+				family += 1
+				expect.equal(avatar.house, character.houseId, characterId)
+				expect.equal(avatar.wears, if child then "child" elseif character.sex == "female" then "woman" else "man", characterId)
+				expect.equal(avatar.female or false, character.sex == "female", characterId)
+				local worn = {}
+				for _, item in avatar.items do
+					worn[item.id] = true
+				end
+				for _, item in Avatars.HouseOutfits[avatar.house][avatar.wears] do
+					assert(worn[item.id], `{characterId} is not wearing the house's '{item.name}'`)
+				end
+				if child then
+					tallest_child = math.max(tallest_child, avatar.scales.height)
+				end
+			end
+		end
+		expect.equal(family, 41)
+		assert(tallest_child < shortest_man, "a child stands as tall as a grown man")
+		local function height(characterId: string): number
+			return Avatars.Characters[characterId].scales.height
+		end
+		assert(height("rickon_stark") < height("bran_stark") and height("bran_stark") < height("joffrey_baratheon") and height("joffrey_baratheon") < height("jon_snow"), "children do not grow with age")
+		assert(height("tyrion_lannister") < 0.8, "Tyrion is not small")
 	end)
 
 	t.test("when an item cannot load, the fallbacks use Roblox's own clothes, then only Roblox's items", function()

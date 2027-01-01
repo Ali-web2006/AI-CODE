@@ -439,7 +439,7 @@ field by field).
   server (`Services/AvatarService`) builds them once from HumanoidDescriptions into the
   `ReplicatedStorage.CharacterAvatars` folder: the rulers at start, anyone else when a client first
   asks (remote `Avatar`, a character id; the service ignores anything that is not a listed avatar or
-  is already built). If an item fails or is left off, the character is built in plain Roblox
+  is already built). Family members' clothes come from `CharacterAvatars.HouseOutfits`. If an item fails or is left off, the character is built in plain Roblox
   clothes. `UI/CharacterFigure` copies the model into a ViewportFrame with a WorldModel (needed for
   joints and animation) and shows the house crest until it arrives.
 * `tools/mapgen/generate_map.py` regenerates the outline block of `MapData` from the reference

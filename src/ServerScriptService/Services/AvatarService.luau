@@ -33,6 +33,7 @@ local ACCESSORY: { [string]: Enum.AccessoryType } = {
 	Shoulder = Enum.AccessoryType.Shoulder,
 	Back = Enum.AccessoryType.Back,
 	Jacket = Enum.AccessoryType.Jacket,
+	Shirt = Enum.AccessoryType.Shirt,
 	Sweater = Enum.AccessoryType.Sweater,
 	Pants = Enum.AccessoryType.Pants,
 	DressSkirt = Enum.AccessoryType.DressSkirt,

@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 186 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 188 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -89,7 +89,11 @@ Setup:
    **Expected:** every ruler, and Cersei, is a full R15 avatar with hair, beard and clothes in house
    colours, standing with the idle animation, boots clear of the picture's edge. The ten differ in
    face. Cersei takes a moment the first time (built when first opened).
-2b. Read the Output window for `[IronThrone][Avatars]`. **Expected:** nothing. A line there names a
+2b. From each ruler's page open every name under Family and **Others of House …**. **Expected:**
+   everyone is an avatar with hair (and a beard where they have one) in house colours; children are
+   clearly smaller than adults, Rickon smallest, Tyrion short; feet on the ground. Each takes a
+   moment the first time.
+2c. Read the Output window for `[IronThrone][Avatars]`. **Expected:** nothing. A line there names a
    character whose item did not load and who is therefore in plain clothes.
 3. Click the Stark crest, then **Lead this house**. **Expected:** the game screen appears, the map
    flies to Winterfell; the top bar shows House Stark's crest, "Eddard Stark, 33", 140.0 gold,

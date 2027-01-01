@@ -44,9 +44,8 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
   ten crests, to see that house's lord, family, lands, gold, income, men and difficulty, and lead
   it. New game (host only) restarts at 1 January 297 AC, asks first if others are in, and leaves
   the saved campaign alone.
-* **Characters:** all 52 have a page with a 3D figure, skills, traits and family, opened from the
-  home screen, the Realm tab and an army's commander. The ten rulers and Cersei are real Roblox
-  R15 avatars; the other family members are still block figures.
+* **Characters:** all 52 have a page with a Roblox R15 avatar, skills, traits and family, opened
+  from the home screen, the Realm tab, an army's commander and each other's pages.
 * **Interface:** a parchment-and-charcoal UI with the world map below, six map modes, tooltips
   that explain every number, and a chronicle. It is responsive, with a compact layout and touch
   support.
@@ -165,7 +164,7 @@ ASSETS.md                      every map image and data file and how it was made
 House names, places and characters reference George R. R. Martin's *A Song of Ice and Fire*.
 The world map's outlines were traced with `tools/mapgen` from a reference political map supplied
 for this project; the image itself is not part of the repository. House crests are original flat
-vector drawings, the map's land colours are hand-chosen, and the block figures and opening
-scenery are built from plain parts in code; only Roblox's built-in fonts are used. The avatars
-wear Roblox catalogue items. No artwork, audio or models from the books or the television
+vector drawings, the map's land colours are hand-chosen, and the opening scenery is built from
+plain parts in code; only Roblox's built-in fonts are used. The avatars wear Roblox catalogue
+items. No artwork, audio or models from the books or the television
 series are included. [ASSETS.md](ASSETS.md) lists where every map asset comes from.

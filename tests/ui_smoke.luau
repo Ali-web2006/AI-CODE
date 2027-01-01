@@ -2300,7 +2300,7 @@ local function avatarChecks()
 		end
 	end
 	builds = #describedAvatars
-	for _, asked in { "cersei_lannister", "eddard_stark", "jon_snow", "nobody", 42, true } do
+	for _, asked in { "cersei_lannister", "eddard_stark", "__index", "nobody", 42, true } do
 		AvatarService.request(asked)
 	end
 	AvatarService.request(nil)
@@ -2325,8 +2325,30 @@ local function avatarChecks()
 		local animator = avatarModel:FindFirstChildOfClass("Humanoid"):FindFirstChildOfClass("Animator")
 		check(animator ~= nil and playing[animator] == CharacterAvatars.IdleAnimation, "looping the natural standing animation")
 	end
+	-- Family members wait until someone opens them.
+	check(folder:FindFirstChild("catelyn_tully") == nil and folder:FindFirstChild("rickon_stark") == nil, "family members are not built until someone opens them")
+	CharacterFigure.view(store:character("catelyn_tully"), now, {})
+	CharacterFigure.view(store:character("rickon_stark"), now, {})
+	letBuildsFinish()
+	check(dressedIn("catelyn_tully") == listed(CharacterAvatars.Characters.catelyn_tully.items), "opening a wife builds her in the listed items")
+	local outfit = listed(CharacterAvatars.HouseOutfits.stark.child)
+	local rickon, small = dressedIn("rickon_stark"), 0
+	for id in string.gmatch(outfit, "%d+") do
+		small += if string.find(rickon, id, 1, true) then 1 else 0
+	end
+	local scaled = false
+	for _, description in describedAvatars do
+		scaled = scaled or (math.abs(description.HeightScale - CharacterAvatars.Characters.rickon_stark.scales.height) < 1e-4
+			and description.HeadScale > description.HeightScale)
+	end
+	check(small == #CharacterAvatars.HouseOutfits.stark.child and scaled, "a small child is built small, with a child's head, in the house's child clothes")
+
+	-- Someone with no avatar (none today) would still get the block figure.
+	local kept = CharacterAvatars.Characters.kevan_lannister
+	CharacterAvatars.Characters.kevan_lannister = nil
 	local block = CharacterFigure.view(store:character("kevan_lannister"), now, {})
-	check(block:FindFirstChild("Torso", true) ~= nil and block:FindFirstChild("Sigil_lannister") == nil, "everyone else keeps the block figure")
+	CharacterAvatars.Characters.kevan_lannister = kept
+	check(block:FindFirstChild("Torso", true) ~= nil and block:FindFirstChild("Sigil_lannister") == nil, "someone with no avatar keeps the block figure")
 
 	-- The camera leaves room under the boots and over the tallest head.
 	local camera = block:FindFirstChild("Scene", true):FindFirstChildOfClass("Camera")
@@ -2336,6 +2358,8 @@ local function avatarChecks()
 	local bottom = position.Y + math.tan(pitch - half) * math.abs(position.Z)
 	local top = position.Y + math.tan(pitch + half) * math.abs(position.Z)
 	check(bottom <= -1 and top >= 6.2, `the boots are clear of the picture's edge (it shows {string.format("%.2f", bottom)} to {string.format("%.2f", top)} studs)`)
+
+	table.clear(brokenAssets) -- the later checks open everyone, with a whole catalogue
 end
 avatarChecks()
 
@@ -2446,6 +2470,33 @@ local function characterPageChecks()
 		end
 	end
 	check(shown == 52, `every character has a page ({shown}; incomplete: {table.concat(incomplete, ", ")})`)
+
+	-- And every page can be reached by clicking, from a ruler's.
+	local reached, queue = {}, {}
+	for _, house in Content0.getBookmark("long_summer_297").houses do
+		reached[house.rulerId] = true
+		table.insert(queue, house.rulerId)
+	end
+	local count = #queue
+	while #queue > 0 do
+		pages.open(table.remove(queue))
+		for _, descendant in holder:GetDescendants() do
+			local linked = string.match(descendant.Name, "^Relative_(.+)$")
+			if linked and not reached[linked] then
+				reached[linked] = true
+				count += 1
+				table.insert(queue, linked)
+			end
+		end
+	end
+	local cut = {}
+	for characterId in store.campaign.characters do
+		if not reached[characterId] then
+			table.insert(cut, characterId)
+		end
+	end
+	table.sort(cut)
+	check(count == 52, `every page is reachable from a ruler's ({count}; cut off: {table.concat(cut, ", ")})`)
 end
 characterPageChecks()
 
