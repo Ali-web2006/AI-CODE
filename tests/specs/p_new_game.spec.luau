@@ -74,6 +74,27 @@ return function(t)
 		expect.equal(host.sessions:houseOf(1), "stark")
 	end)
 
+	t.test("a client's chronicle starts over with the new game", function()
+		local ReplicaStore = t.vr.require("StarterPlayer.StarterPlayerScripts.Controllers.ReplicaStore")
+		local host, controls = savedGame()
+		local replica = ReplicaStore.new()
+		replica:applyFull(host:syncPayload(1))
+		local function pump()
+			for _, message in host:collectReplication(true) do
+				if replica:applyDelta(message.payload) == "resync" then
+					replica:applyFull(host:syncPayload(1))
+				end
+			end
+		end
+		play(host, controls)
+		pump()
+		expect.truthy(#replica.eventLog > 0, "the old campaign left its mark")
+		expect.result(newGame(host, controls, 1, false), Codes.Ok)
+		pump()
+		expect.equal(#replica.eventLog, 1)
+		expect.equal(replica.eventLog[1].kind, "NewGame")
+	end)
+
 	t.test("only the host may start a new game", function()
 		local host, controls = savedGame()
 		join(host, 2, "tyrell")

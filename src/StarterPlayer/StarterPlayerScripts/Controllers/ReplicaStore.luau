@@ -116,6 +116,9 @@ function ReplicaStore.applyDelta(self: ReplicaStore, payload: { [string]: any })
 	local changes = emptyChangeSet(false)
 	if payload.events then
 		for _, event in payload.events do
+			if event.kind == "NewGame" then
+				table.clear(self.eventLog) -- the chronicle of the old campaign ends with it
+			end
 			table.insert(self.eventLog, event)
 			table.insert(changes.events, event)
 		end
