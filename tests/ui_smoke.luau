@@ -544,6 +544,15 @@ check(opening.Visible and findByText("Continue", "TextButton") ~= nil and findBy
 check(opening:FindFirstChild("eddard_stark", true) ~= nil and opening:FindFirstChild("Landscape", true) ~= nil, "their lord from the save stands in his own country")
 check(findByText("Iron Throne", "TextLabel") ~= nil and findContaining("Local Test") == nil, "under the title Iron Throne")
 check(findContaining("Tester (host)") ~= nil and findContaining("Last save:") ~= nil, "with the save's details and the players")
+do
+	local hidden = lobby:FindFirstChild("Map", true)
+	settle()
+	hidden.MouseEnter:Fire()
+	local before = hidden:FindFirstChild("Canvas").Size
+	services.UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseWheel, Position = roblox.Vector3.new(300, 360, 1) })
+	settle()
+	check(hidden:FindFirstChild("Canvas").Size == before, "the wheel does not zoom the map hidden behind the opening screen")
+end
 click(findByText("Continue", "TextButton"))
 check(store:myHouseId() == "stark" and guiRoot().Root.Game.Visible, "Continue loads the save and leads its house")
 

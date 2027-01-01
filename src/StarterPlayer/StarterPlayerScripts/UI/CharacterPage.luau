@@ -91,13 +91,14 @@ end
 
 function CharacterPage.mount(parent: GuiObject, ctx: any): CharacterPage
 	local store = ctx.store
-	local root = UI.create("Frame", {
+	local root = UI.create("TextButton", { -- a button always sinks clicks: nothing underneath is touched
 		Name = "CharacterPage",
+		Text = "",
+		AutoButtonColor = false,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.new(0, 0, 0),
 		BackgroundTransparency = 0.4,
 		BorderSizePixel = 0,
-		Active = true, -- sink clicks so nothing underneath is touched
 		Visible = false,
 		ZIndex = 50,
 		Parent = parent,

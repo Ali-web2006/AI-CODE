@@ -51,6 +51,7 @@ export type LobbyScreen = {
 	update: (changes: any) -> (),
 	setVisible: (visible: boolean) -> (),
 	relayout: () -> (),
+	coversMap: () -> boolean, -- the opening screen or a question lies over the whole map
 	pickProvince: (provinceId: string?) -> (),
 	mapHost: Frame,
 }
@@ -139,7 +140,7 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 	UI.padding(playersBox, 8)
 	UI.list(playersBox, "vertical", 2)
 
-	local dialog = box("Confirm", root, 12, { BackgroundTransparency = 0.45, BackgroundColor3 = Color3.new(0, 0, 0), Active = true, Visible = false })
+	local dialog = UI.create("TextButton", { Name = "Confirm", Text = "", AutoButtonColor = false, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0.45, BackgroundColor3 = Color3.new(0, 0, 0), ZIndex = 12, Visible = false, Parent = root })
 	local card = box("Card", dialog, 1, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(420, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 0, BackgroundColor3 = Colors.Parchment })
 	UI.corner(card)
 	UI.stroke(card, Colors.Gold, 1.5)
@@ -632,6 +633,9 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 			if visible then
 				render()
 			end
+		end,
+		coversMap = function()
+			return visible and (opening.Visible or dialog.Visible)
 		end,
 		pickProvince = function(provinceId: string?)
 			if stage ~= "table" then

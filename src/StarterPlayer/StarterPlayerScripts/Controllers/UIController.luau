@@ -272,7 +272,7 @@ function UIController.start()
 			return scale
 		end,
 		isBlocked = function()
-			return characterPage.isOpen()
+			return characterPage.isOpen() or lobby.coversMap()
 		end,
 		onSelect = function(provinceId)
 			if not inGame then
