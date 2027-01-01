@@ -280,8 +280,9 @@ local function layer(name: string, zIndex: number): Frame
 	})
 end
 
--- Draws a polygon outline with a Path2D (several when the path exceeds the point limit).
-local function outline(parent: GuiObject, path: Polygon.Path, style: Stroke)
+-- Draws a polygon outline with a Path2D (several when the path exceeds the point limit); `open`
+-- draws the points as a line with two ends instead.
+local function outline(parent: GuiObject, path: Polygon.Path, style: Stroke, open: boolean?)
 	local n = #path // 2
 	local points: { Path2DControlPoint } = {}
 	for i = 1, n do
@@ -290,10 +291,12 @@ local function outline(parent: GuiObject, path: Polygon.Path, style: Stroke)
 	local probe = Instance.new("Path2D")
 	local limit = probe:GetMaxControlPoints()
 	local chunks: { { Path2DControlPoint } } = {}
-	local closed = true
+	local closed = not open
 	if limit > 0 and n > limit then
+		if closed then
+			table.insert(points, points[1])
+		end
 		closed = false
-		table.insert(points, points[1])
 		local start = 1
 		while start < #points do
 			local stop = math.min(#points, start + limit - 1)
@@ -1328,6 +1331,13 @@ local function buildBorders()
 	for _, provinceId in Content.provinceIds do
 		for _, path in provinceOutlines[provinceId] or {} do
 			outline(duchyBorderLayer, path, MapConfig.DuchyBorder)
+		end
+	end
+	for _, barrier in MapData.barriers do
+		for _, path in provinceOutlines[barrier[1]] do
+			for _, run in Polygon.sharedRuns(path, provinceOutlines[barrier[2]], 2) do
+				outline(duchyBorderLayer, run, MapConfig.Barrier, true)
+			end
 		end
 	end
 	local features = layer("FeatureBorders", 2)

@@ -40,6 +40,8 @@
 	Migrations: MIGRATIONS[n] upgrades a campaign table from version n to n + 1.
 	  1 -> 2  adds armies (none) and the army id counter. Province levy and garrison pools did not
 	          exist in schema 1: they load full at the saved development, without a warning.
+	  2 -> 3  six march routes joining land that does not touch were removed: a saved march over one
+	          stops before it.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -66,6 +68,49 @@ local MIGRATIONS: { [number]: (campaign: { [string]: any }) -> { [string]: any }
 MIGRATIONS[1] = function(campaign: { [string]: any }): { [string]: any }
 	campaign.armies = {}
 	campaign.nextArmySerial = 1
+	return campaign
+end
+
+-- Schema 2 -> 3: these march routes no longer exist (either direction).
+local REMOVED_ROUTES = {
+	{ "barrowlands", "white_harbor" },
+	{ "bloody_gate", "gulltown" },
+	{ "casterly_rock", "crakehall" },
+	{ "horn_hill", "the_marches" },
+	{ "kingsgrave", "the_greenblood" },
+	{ "riverrun", "seagard" },
+}
+local function removed(a: any, b: any): boolean
+	for _, route in REMOVED_ROUTES do
+		if (a == route[1] and b == route[2]) or (a == route[2] and b == route[1]) then
+			return true
+		end
+	end
+	return false
+end
+
+-- The army tables are still unvalidated here, so nothing is indexed before its type is checked.
+MIGRATIONS[2] = function(campaign: { [string]: any }): { [string]: any }
+	if type(campaign.armies) ~= "table" then
+		return campaign
+	end
+	for _, army in campaign.armies do
+		if type(army) == "table" and type(army.route) == "table" then
+			local previous = army.locationId
+			for index, stop in army.route do
+				if removed(previous, stop) then
+					for later = #army.route, index, -1 do
+						army.route[later] = nil
+					end
+					if index == 1 then
+						army.legStartDay, army.legEndDay = nil, nil
+					end
+					break
+				end
+				previous = stop
+			end
+		end
+	end
 	return campaign
 end
 

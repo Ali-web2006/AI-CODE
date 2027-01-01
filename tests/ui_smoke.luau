@@ -2505,6 +2505,41 @@ local function figureChecks()
 end
 figureChecks()
 
+-- Milestone 3: mountains drawn, and land that changes hands changes colour ------------------------
+local function mapTruthChecks()
+	local MapConfig = requirePath("StarterPlayer.StarterPlayerScripts.UI.MapConfig")
+	local heavy, closed = 0, 0
+	for _, line in mapRoot:FindFirstChild("DuchyBorders", true):GetChildren() do
+		if line.ClassName == "Path2D" and math.abs(line.Thickness - MapConfig.Barrier.thickness) < 1e-4 then
+			heavy += 1
+			closed += if line.Closed then 1 else 0
+		end
+	end
+	check(heavy >= #MapData.barriers and closed == 0, `the mountain borders are drawn heavily, as open lines ({heavy})`)
+	click(guiRoot():FindFirstChild("Province_the_eyrie", true))
+	check(findContaining("Harrenhal · mountains, no way across") ~= nil, "the Eyrie's panel says which borders are mountains")
+
+	local function fillOf(provinceId: string)
+		for _, piece in MapData.subTerritories do
+			if piece.provinceId == provinceId then
+				return mapRoot:FindFirstChild("Fills"):FindFirstChild(piece.id, true):FindFirstChildOfClass("WedgePart").Color
+			end
+		end
+		return nil
+	end
+	local function is(color, rgb): boolean
+		return math.abs(color.R * 255 - rgb[1]) < 0.5 and math.abs(color.G * 255 - rgb[2]) < 0.5 and math.abs(color.B * 255 - rgb[3]) < 0.5
+	end
+	local asWas = networkCopy(host:syncPayload(1))
+	local taken = networkCopy(host:syncPayload(1))
+	taken.campaign.provinces.winterfell.ownerHouseId = "lannister"
+	store:applyFull(taken)
+	check(is(fillOf("winterfell"), Content.houses.lannister.mapColor), "a province taken by another house is painted in its colour")
+	store:applyFull(asWas)
+	check(is(fillOf("winterfell"), Content.houses.stark.mapColor), "and back again")
+end
+mapTruthChecks()
+
 -- The 3D scene ------------------------------------------------------------------------------------
 local function sceneChecks()
 	local scenes = wrap(place:GetService("ReplicatedStorage")):FindFirstChild("Scenes")

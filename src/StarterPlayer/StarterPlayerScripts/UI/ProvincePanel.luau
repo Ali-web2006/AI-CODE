@@ -13,6 +13,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Content = require(ReplicatedStorage.Shared.Data.Content)
+local MapData = require(ReplicatedStorage.Shared.Data.World.MapData)
 local EventText = require(ReplicatedStorage.Shared.Text.EventText)
 local EconomyRules = require(ReplicatedStorage.Shared.Rules.EconomyRules)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
@@ -445,6 +446,18 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 			link.Activated:Connect(function()
 				ctx.selectProvince(neighbour.id, true)
 			end)
+		end
+		for _, barrier in MapData.barriers do
+			local other = if barrier[1] == provinceId then barrier[2] elseif barrier[2] == provinceId then barrier[1] else nil
+			if other then
+				UI.label({
+					text = `{Content.provinces[other].name} · mountains, no way across`,
+					color = Colors.InkMuted,
+					height = 22,
+					order = #neighbours + 1,
+					parent = borders,
+				})
+			end
 		end
 	end
 

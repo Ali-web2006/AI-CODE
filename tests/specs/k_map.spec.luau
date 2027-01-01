@@ -324,4 +324,165 @@ return function(t)
 		expect.truthy(Polygon.contains({ 0, 0, 10, 0, 10, 4, 4, 4, 4, 10, 0, 10 }, 2, 8), "inside the L")
 		expect.falsy(Polygon.contains({ 0, 0, 10, 0, 10, 4, 4, 4, 4, 10, 0, 10 }, 8, 8), "outside the L")
 	end)
+
+	-- What is drawn is what armies can cross (milestone 3). ------------------------------------
+
+	-- Length of border (map units) each pair of provinces shares, measured on the drawn land.
+	local function drawnBorders(): { [string]: number }
+		local CELL, NEAR = 12, 1.5
+		local cells: { [string]: { any } } = {}
+		local segments = {}
+		for _, piece in MapData.subTerritories do
+			for _, path in piece.paths do
+				local n = #path // 2
+				for i = 1, n do
+					local j = i % n + 1
+					local segment = { piece.provinceId, path[2 * i - 1], path[2 * i], path[2 * j - 1], path[2 * j] }
+					table.insert(segments, segment)
+					for cx = math.floor((math.min(segment[2], segment[4]) - NEAR) / CELL), math.floor((math.max(segment[2], segment[4]) + NEAR) / CELL) do
+						for cy = math.floor((math.min(segment[3], segment[5]) - NEAR) / CELL), math.floor((math.max(segment[3], segment[5]) + NEAR) / CELL) do
+							local key = `{cx}:{cy}`
+							cells[key] = cells[key] or {}
+							table.insert(cells[key], segment)
+						end
+					end
+				end
+			end
+		end
+		local function distance(x: number, y: number, s: any): number
+			local dx, dy = s[4] - s[2], s[5] - s[3]
+			local length = dx * dx + dy * dy
+			local at = if length > 0 then math.clamp(((x - s[2]) * dx + (y - s[3]) * dy) / length, 0, 1) else 0
+			return math.sqrt((x - s[2] - at * dx) ^ 2 + (y - s[3] - at * dy) ^ 2)
+		end
+		local borders: { [string]: number } = {}
+		for _, s in segments do
+			local length = math.sqrt((s[4] - s[2]) ^ 2 + (s[5] - s[3]) ^ 2)
+			local steps = math.max(1, math.ceil(length / 3))
+			for step = 1, steps do
+				local t_ = (step - 0.5) / steps
+				local x, y = s[2] + (s[4] - s[2]) * t_, s[3] + (s[5] - s[3]) * t_
+				local touched: { [string]: boolean } = {}
+				for _, other in cells[`{math.floor(x / CELL)}:{math.floor(y / CELL)}`] or {} do
+					if other[1] ~= s[1] and not touched[other[1]] and distance(x, y, other) <= NEAR then
+						touched[other[1]] = true
+						local key = if s[1] < other[1] then `{s[1]} {other[1]}` else `{other[1]} {s[1]}`
+						borders[key] = (borders[key] or 0) + length / steps / 2 -- each side measures it once
+					end
+				end
+			end
+		end
+		return borders
+	end
+
+	local borders = drawnBorders()
+	local function pair(a: string, b: string): string
+		return if a < b then `{a} {b}` else `{b} {a}`
+	end
+	local routes: { [string]: string } = {}
+	for _, id in Content.provinceIds do
+		for other, kind in Content.provinces[id].adjacent do
+			if kind ~= "sea" then
+				routes[pair(id, other)] = kind
+			end
+		end
+	end
+	local barriers: { [string]: boolean } = {}
+	for _, barrier in MapData.barriers do
+		barriers[pair(barrier[1], barrier[2])] = true
+	end
+
+	t.test("every border drawn can be marched across or is marked as mountains", function()
+		local open = {}
+		for key, length in borders do
+			if length >= 15 and not routes[key] and not barriers[key] then
+				table.insert(open, `{key} ({math.floor(length)})`)
+			end
+		end
+		table.sort(open)
+		expect.equal(table.concat(open, ", "), "", "drawn borders with no route and no barrier")
+	end)
+
+	t.test("every march route joins land that touches, and barriers stand on real borders", function()
+		local apart = {}
+		for key in routes do
+			if (borders[key] or 0) <= 0 then
+				table.insert(apart, key)
+			end
+		end
+		table.sort(apart)
+		expect.equal(table.concat(apart, ", "), "", "routes between provinces that do not touch")
+		for key in barriers do
+			expect.truthy((borders[key] or 0) >= 15, `barrier {key} is on no border`)
+			expect.falsy(routes[key], `barrier {key} also has a route`)
+		end
+	end)
+
+	t.test("sharedRuns keeps the stretches of one outline that run along another", function()
+		local left = { 0, 0, 10, 0, 10, 5, 10, 10, 0, 10 }
+		local right = { 11, 0, 20, 0, 20, 10, 11, 10 }
+		expect.deepEqual(Polygon.sharedRuns(left, { right }, 2), { { 10, 0, 10, 5, 10, 10 } })
+		-- A run that wraps past the first point stays one line.
+		local turned = { 10, 5, 10, 10, 0, 10, 0, 0, 10, 0 }
+		expect.deepEqual(Polygon.sharedRuns(turned, { right }, 2), { { 10, 0, 10, 5, 10, 10 } })
+		expect.deepEqual(Polygon.sharedRuns(left, { { 30, 0, 40, 0, 40, 10 } }, 2), {})
+	end)
+
+	t.test("every barrier has a border line to draw", function()
+		local outlines = {}
+		for _, id in Content.provinceIds do
+			local paths = {}
+			for _, piece in MapData.subTerritories do
+				if piece.provinceId == id then
+					for _, path in piece.paths do
+						table.insert(paths, path)
+					end
+				end
+			end
+			outlines[id] = Polygon.unionOutline(paths)
+		end
+		for _, barrier in MapData.barriers do
+			local length = 0
+			for _, path in outlines[barrier[1]] do
+				for _, run in Polygon.sharedRuns(path, outlines[barrier[2]], 2) do
+					for i = 3, #run - 1, 2 do
+						length += math.sqrt((run[i] - run[i - 2]) ^ 2 + (run[i + 1] - run[i - 1]) ^ 2)
+					end
+				end
+			end
+			expect.truthy(length >= 12, `barrier {barrier[1]} {barrier[2]}: only {math.floor(length)} of border to draw`)
+		end
+	end)
+
+	t.test("Dragonstone is only its island", function()
+		for key, length in borders do
+			expect.falsy(string.find(key, "dragonstone", 1, true) and length > 0, `dragonstone touches {key}`)
+		end
+	end)
+
+	t.test("the chokepoints hold: Moat Cailin, the Bloody Gate and the two Dornish passes", function()
+		local function crossings(regionId: string): string
+			local doors = {}
+			for _, id in Content.provinceIds do
+				if Content.provinces[id].regionId == regionId then
+					for other, kind in Content.provinces[id].adjacent do
+						if kind ~= "sea" and Content.provinces[other].regionId ~= regionId then
+							doors[id] = true
+						end
+					end
+				end
+			end
+			local list = {}
+			for id in doors do
+				table.insert(list, id)
+			end
+			table.sort(list)
+			return table.concat(list, " ")
+		end
+		expect.equal(crossings("north"), "moat_cailin")
+		expect.equal(crossings("vale"), "bloody_gate")
+		expect.equal(crossings("dorne"), "kingsgrave yronwood")
+		expect.truthy(Content.provinces.yronwood.adjacent.the_marches, "the Boneway")
+		expect.truthy(Content.provinces.kingsgrave.adjacent.the_marches, "the Prince's Pass")
+	end)
 end

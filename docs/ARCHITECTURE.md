@@ -244,10 +244,10 @@ Phase 1 persists one campaign slot per host player (`host_<userId>`):
 * In development (Studio), saves go to the DataStore `IronThrone_DEV_Campaigns_v1`.
 * In production, they go to `IronThrone_Campaigns_v1`.
 
-Save record (schema version 2, `CampaignSerializer`):
+Save record (schema version 3, `CampaignSerializer`):
 
 ```
-{ format = "IronThroneCampaign", schemaVersion = 2, savedAt, revision, writerSessionId,
+{ format = "IronThroneCampaign", schemaVersion = 3, savedAt, revision, writerSessionId,
   summary = { campaignId, bookmarkId, date, hostHouseId },
   campaign = { campaignId, bookmarkId, seed, rngState, nextArmySerial,
                clock = { date, speed, lastProcessedMonthIndex },
@@ -269,7 +269,8 @@ Save record (schema version 2, `CampaignSerializer`):
   top-level keys, because the campaign table is not yet validated. Schema 1 provinces have no
   levy or garrison pools: they load full, sized to the saved development, without a warning. From
   schema 2 on the pools are required. `armyUpkeepAccrued` was added to schema 2 later: a save
-  without it loads with 0.
+  without it loads with 0. `MIGRATIONS[2]` cuts a saved march short before any of the six march
+  routes removed with milestone 3.
 * **Content drift:**
   * Entities added to content after a save are initialised from the bookmark, with a warning.
   * Entities that no longer exist make the load fail.

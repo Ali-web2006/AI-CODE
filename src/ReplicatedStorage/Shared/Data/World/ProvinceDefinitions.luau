@@ -11,10 +11,12 @@
 	baseTax:  gold per month before development, terrain and holding modifiers.
 	adjacent: neighbour id -> connection kind ("road", "river", "sea", "pass", "wild").
 	          Adjacency must be symmetric with the same kind on both sides; the ContentValidator
-	          rejects the campaign on startup otherwise.
+	          rejects the campaign on startup otherwise. Land routes follow the drawn map: they join
+	          land that touches, and every drawn border has one unless it is mountains
+	          (MapData.barriers).
 
 	Strategic chokepoints: Moat Cailin is the only land route between the North and the south;
-	the Bloody Gate guards the Vale; the Golden Tooth links the Westerlands to the Riverlands;
+	the Bloody Gate guards the Vale (the high road comes up to it from Harrenhal and the Twins);
 	Kingsgrave (Prince's Pass) and Yronwood (the Boneway) are the only land routes into Dorne.
 ]]
 
@@ -40,7 +42,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Deepwood Motte", description = "A timber keep on a hill above the endless pines." },
 		position = { x = 310, y = 366 },
 		baseTax = 2.0,
-		adjacent = { winterfell = "road", barrowlands = "wild", harlaw = "sea" },
+		adjacent = { winterfell = "road", barrowlands = "wild", harlaw = "sea", dreadfort = "wild" },
 	},
 	{
 		id = "dreadfort",
@@ -50,7 +52,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "The Dreadfort", description = "Grim towers above the Weeping Water." },
 		position = { x = 652, y = 366 },
 		baseTax = 2.5,
-		adjacent = { winterfell = "road", white_harbor = "road" },
+		adjacent = { winterfell = "road", white_harbor = "road", wolfswood = "wild" },
 	},
 	{
 		id = "white_harbor",
@@ -60,7 +62,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "port", name = "White Harbor", description = "The North's only true city, at the mouth of the White Knife." },
 		position = { x = 557, y = 608 },
 		baseTax = 4.5,
-		adjacent = { winterfell = "road", dreadfort = "road", barrowlands = "road", moat_cailin = "road", gulltown = "sea" },
+		adjacent = { winterfell = "road", dreadfort = "road", moat_cailin = "road", gulltown = "sea" },
 	},
 	{
 		id = "barrowlands",
@@ -70,7 +72,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Barrow Hall", description = "A hall raised against the First King's barrow." },
 		position = { x = 329, y = 570 },
 		baseTax = 2.0,
-		adjacent = { winterfell = "road", wolfswood = "wild", white_harbor = "road", moat_cailin = "road" },
+		adjacent = { winterfell = "road", wolfswood = "wild", moat_cailin = "road" },
 	},
 	{
 		id = "moat_cailin",
@@ -114,7 +116,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "port", name = "Seagard", description = "Raised to watch for raiders from the Iron Islands." },
 		position = { x = 348, y = 936 },
 		baseTax = 3.0,
-		adjacent = { harlaw = "sea", the_twins = "road", riverrun = "road" },
+		adjacent = { harlaw = "sea", the_twins = "road" },
 	},
 	{
 		id = "the_twins",
@@ -134,7 +136,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Riverrun", description = "Seat of House Tully where the Tumblestone meets the Red Fork." },
 		position = { x = 422, y = 1056 },
 		baseTax = 4.0,
-		adjacent = { seagard = "road", the_twins = "river", harrenhal = "river", golden_tooth = "pass" },
+		adjacent = { the_twins = "river", harrenhal = "river", golden_tooth = "pass" },
 	},
 	{
 		id = "harrenhal",
@@ -144,7 +146,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Harrenhal", description = "The largest castle in Westeros, melted by dragonfire and said to be cursed." },
 		position = { x = 562, y = 1161 },
 		baseTax = 3.0,
-		adjacent = { the_twins = "road", riverrun = "river", duskendale = "road", kings_landing = "road" },
+		adjacent = { the_twins = "road", riverrun = "river", duskendale = "road", kings_landing = "road", golden_tooth = "wild", bitterbridge = "wild", bloody_gate = "pass" },
 	},
 
 	-- The Vale --------------------------------------------------------------------------------
@@ -156,7 +158,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "fortress", name = "The Bloody Gate", description = "A narrow pass where a handful may hold back an army." },
 		position = { x = 604, y = 988 },
 		baseTax = 1.5,
-		adjacent = { the_twins = "road", the_eyrie = "pass", gulltown = "road" },
+		adjacent = { the_twins = "road", the_eyrie = "pass", harrenhal = "pass" },
 	},
 	{
 		id = "the_eyrie",
@@ -176,7 +178,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "port", name = "Gulltown", description = "The Vale's great harbour on the Bay of Crabs." },
 		position = { x = 850, y = 983 },
 		baseTax = 5.0,
-		adjacent = { bloody_gate = "road", the_eyrie = "road", white_harbor = "sea", dragonstone = "sea" },
+		adjacent = { the_eyrie = "road", white_harbor = "sea", dragonstone = "sea" },
 	},
 
 	-- The Westerlands -------------------------------------------------------------------------
@@ -188,7 +190,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "fortress", name = "The Golden Tooth", description = "A gold-rich fortress guarding the pass to the Riverlands." },
 		position = { x = 315, y = 1130 },
 		baseTax = 3.0,
-		adjacent = { riverrun = "pass", casterly_rock = "road" },
+		adjacent = { riverrun = "pass", casterly_rock = "road", lannisport = "road", crakehall = "wild", harrenhal = "wild", bitterbridge = "road" },
 	},
 	{
 		id = "casterly_rock",
@@ -198,7 +200,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Casterly Rock", description = "A mountain of stone above the Sunset Sea, riddled with gold mines." },
 		position = { x = 203, y = 1240 },
 		baseTax = 6.0,
-		adjacent = { golden_tooth = "road", lannisport = "road", crakehall = "road" },
+		adjacent = { golden_tooth = "road", lannisport = "road" },
 	},
 	{
 		id = "lannisport",
@@ -208,7 +210,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "port", name = "Lannisport", description = "The wealthy port city in the shadow of the Rock." },
 		position = { x = 191, y = 1279 },
 		baseTax = 5.0,
-		adjacent = { casterly_rock = "road", crakehall = "road", pyke = "sea", oldtown = "sea" },
+		adjacent = { casterly_rock = "road", crakehall = "road", pyke = "sea", oldtown = "sea", golden_tooth = "road" },
 	},
 	{
 		id = "crakehall",
@@ -218,7 +220,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Crakehall", description = "A southern Westerlands seat astride the Gold Road." },
 		position = { x = 186, y = 1358 },
 		baseTax = 2.5,
-		adjacent = { casterly_rock = "road", lannisport = "road", bitterbridge = "road", highgarden = "road" },
+		adjacent = { lannisport = "road", bitterbridge = "road", highgarden = "road", golden_tooth = "wild" },
 	},
 
 	-- The Crownlands --------------------------------------------------------------------------
@@ -250,7 +252,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "city", name = "King's Landing", description = "The capital of the Seven Kingdoms and seat of the Iron Throne." },
 		position = { x = 647, y = 1278 },
 		baseTax = 7.5,
-		adjacent = { harrenhal = "road", duskendale = "road", dragonstone = "sea", bitterbridge = "road", bronzegate = "road" },
+		adjacent = { harrenhal = "road", duskendale = "road", dragonstone = "sea", bitterbridge = "road", bronzegate = "road", storms_end = "wild" },
 	},
 
 	-- The Stormlands --------------------------------------------------------------------------
@@ -262,7 +264,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Bronzegate", description = "A keep on the Kingsroad at the edge of the Kingswood." },
 		position = { x = 647, y = 1406 },
 		baseTax = 2.5,
-		adjacent = { kings_landing = "road", storms_end = "road", the_marches = "road" },
+		adjacent = { kings_landing = "road", storms_end = "road", the_marches = "road", bitterbridge = "wild" },
 	},
 	{
 		id = "storms_end",
@@ -272,7 +274,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Storm's End", description = "A colossal drum tower that has weathered every storm and siege." },
 		position = { x = 782, y = 1446 },
 		baseTax = 3.5,
-		adjacent = { bronzegate = "road", the_marches = "road", dragonstone = "sea", sunspear = "sea" },
+		adjacent = { bronzegate = "road", the_marches = "road", dragonstone = "sea", sunspear = "sea", kings_landing = "wild" },
 	},
 	{
 		id = "the_marches",
@@ -282,7 +284,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Nightsong", description = "A marcher castle watching the Boneway." },
 		position = { x = 557, y = 1520 },
 		baseTax = 2.0,
-		adjacent = { bronzegate = "road", storms_end = "road", horn_hill = "road", yronwood = "pass" },
+		adjacent = { bronzegate = "road", storms_end = "road", yronwood = "pass", bitterbridge = "road", kingsgrave = "pass" },
 	},
 
 	-- The Reach -------------------------------------------------------------------------------
@@ -294,7 +296,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Bitterbridge", description = "Where the Roseroad crosses the Mander." },
 		position = { x = 467, y = 1382 },
 		baseTax = 3.0,
-		adjacent = { crakehall = "road", kings_landing = "road", highgarden = "river" },
+		adjacent = { crakehall = "road", kings_landing = "road", highgarden = "river", golden_tooth = "road", harrenhal = "wild", bronzegate = "wild", the_marches = "road" },
 	},
 	{
 		id = "highgarden",
@@ -314,7 +316,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Horn Hill", description = "A hill fortress commanding the approach to the Prince's Pass." },
 		position = { x = 310, y = 1653 },
 		baseTax = 2.0,
-		adjacent = { highgarden = "road", the_marches = "road", oldtown = "road", kingsgrave = "pass" },
+		adjacent = { highgarden = "road", oldtown = "road", kingsgrave = "pass" },
 	},
 	{
 		id = "oldtown",
@@ -346,7 +348,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "fortress", name = "Kingsgrave", description = "A fortress where the Red Mountains open onto the Reach." },
 		position = { x = 443, y = 1672 },
 		baseTax = 1.5,
-		adjacent = { horn_hill = "pass", yronwood = "road", the_greenblood = "road" },
+		adjacent = { horn_hill = "pass", yronwood = "road", the_marches = "pass" },
 	},
 	{
 		id = "yronwood",
@@ -366,7 +368,7 @@ local definitions: { GameTypes.ProvinceDefinition } = {
 		holding = { kind = "castle", name = "Godsgrace", description = "A river castle in the green ribbon of Dorne's only great river." },
 		position = { x = 733, y = 1775 },
 		baseTax = 3.0,
-		adjacent = { kingsgrave = "road", yronwood = "road", sunspear = "river" },
+		adjacent = { yronwood = "road", sunspear = "river" },
 	},
 	{
 		id = "sunspear",

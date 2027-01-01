@@ -17,7 +17,7 @@ the world feel alive; it needs things to do that matter.
 |---|---|---|---|---|
 | M1 | Save safety | none | | Implemented and tested; Studio check pending |
 | M2 | Military and economy integrity | M1 | | Completed (Studio check passed) |
-| M3 | A map that tells the truth | decision D2 | | Planned |
+| M3 | A map that tells the truth | decision D2 | | Implemented and tested; Studio check pending |
 | M4 | War and consequences (auto-resolved) | M2, M3 | Armies Phase 2 | Planned |
 | M5 | Living-world AI | M4 | Armies Phase 4 | Planned |
 | M6 | Characters and dynasties | M4 (death-safe saves) | Phase 6 | Planned |
@@ -119,6 +119,13 @@ adjacency; ownership change redraws. **Acceptance:** no mismatched pairs; a tran
 changes on the default view. **Constraint:** the coastline and outline stay as they are; a mismatch
 is fixed in the march routes or the internal borders. **Risk:** moving internal borders or seats
 changes march times, which come from map positions.
+
+**Done (1 January 2027).** No outline moved. Eleven march routes added and six removed to match the
+drawn borders; five borders are mountains that cannot be crossed, drawn heavily; Crackclaw Point
+is Duskendale's, and the land at the Boneway's mouth is Yronwood's. Saves moved to schema 3. Still
+owed, with the war that makes conquest possible: occupation shown, and the thick realm borders
+moving with it (captured land already takes the captor's colour). `MapData.houses` keeps its own
+palette for the map generator.
 
 ## M4 War and consequences
 

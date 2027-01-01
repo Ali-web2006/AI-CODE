@@ -195,6 +195,52 @@ end
 	the edges belonging to only one of them, stitched into closed loops. Every polygon is walked the
 	same way round, so a shared edge appears once in each direction and the two cancel.
 ]]
+-- The stretches of `path` (closed) that run within `near` of any of the other outlines' edges, each
+-- as an open polyline. A border both sides share is found from either side.
+function Polygon.sharedRuns(path: Path, others: { Path }, near: number): { Path }
+	local function touches(x: number, y: number): boolean
+		for _, other in others do
+			local n = #other // 2
+			for i = 1, n do
+				local j = i % n + 1
+				local ax, ay = other[2 * i - 1], other[2 * i]
+				local dx, dy = other[2 * j - 1] - ax, other[2 * j] - ay
+				local length = dx * dx + dy * dy
+				local at = if length > 0 then math.clamp(((x - ax) * dx + (y - ay) * dy) / length, 0, 1) else 0
+				if (x - ax - at * dx) ^ 2 + (y - ay - at * dy) ^ 2 <= near * near then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	local n = #path // 2
+	local on: { boolean } = {}
+	local start = 1 -- a point off the border, so that no run is cut in two at the seam
+	for i = 1, n do
+		on[i] = touches(path[2 * i - 1], path[2 * i])
+		if not on[i] then
+			start = i
+		end
+	end
+	local runs: { Path } = {}
+	local run: Path = {}
+	for step = 1, n do
+		local i = (start + step - 1) % n + 1
+		if on[i] then
+			table.insert(run, path[2 * i - 1])
+			table.insert(run, path[2 * i])
+		end
+		if not on[i] or step == n then
+			if #run >= 4 then
+				table.insert(runs, run)
+			end
+			run = {}
+		end
+	end
+	return runs
+end
+
 function Polygon.unionOutline(paths: { Path }): { Path }
 	local edges: { { number } } = {}
 	local waiting: { [string]: number } = {} -- directed edges not yet cancelled

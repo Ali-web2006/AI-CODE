@@ -14,7 +14,7 @@ local GameConfig = {}
 
 -- Increment when the meaning of persisted campaign data changes (see CampaignSerializer).
 -- 2: armies, the army id counter and province levy and garrison pools.
-GameConfig.SchemaVersion = 2
+GameConfig.SchemaVersion = 3
 
 GameConfig.DefaultBookmarkId = "long_summer_297"
 

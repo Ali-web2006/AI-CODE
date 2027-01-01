@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 188 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 195 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -312,6 +312,16 @@ Use a fresh campaign as House Stark (the numbers below assume Winterfell was not
    happens.
 6. March an army into another house's province and click Disband there. **Expected:** "Nobody
    returns at once".
+
+### 3.11c The map tells the truth (milestone M3)
+1. Zoom in past the duchy borders. **Expected:** five heavy brown lines: around the Eyrie's land,
+   and between Bitterbridge and Kingsgrave. The coastline looks as before.
+2. Click the Eyrie. **Expected:** under Borders, "Harrenhal · mountains, no way across" (and the
+   Twins, Moat Cailin and Duskendale likewise).
+3. Click Duskendale and look at the mainland north of Dragonstone's island. **Expected:** that
+   land belongs to Duskendale; Dragonstone is only the island.
+4. Lead Stark, raise an army at Winterfell and right-click Moat Cailin. **Expected:** it marches;
+   right-clicking any land on the map gives a route or says why not.
 
 ### 3.12 Mobile layout
 1. Use the Device emulator (for example an iPhone landscape profile). **Expected:**

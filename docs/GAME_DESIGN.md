@@ -382,12 +382,16 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
 
 * 34 provinces across nine regions.
 * Connections are roads, rivers, sea lanes, mountain passes and wilderness.
+* What is drawn is what armies cross: a land route joins only land that touches, and every drawn
+  border has one unless it is marked as mountains (`MapData.barriers`, drawn heavily, named in the
+  province panel): the Mountains of the Moon around the Eyrie, and the Red Mountains between
+  Bitterbridge and Kingsgrave.
 * Real chokepoints:
   * Moat Cailin, the only land route north of the Neck
-  * the Bloody Gate
-  * the Golden Tooth
-  * Kingsgrave (Prince's Pass)
-  * Yronwood (the Boneway)
+  * the Bloody Gate, the only land route into the Vale
+  * Kingsgrave (Prince's Pass) and Yronwood (the Boneway), the only land routes into Dorne
+* The Westerlands are no longer shut behind the Golden Tooth: they also border the Reach and, by
+  the drawn map, Harrenhal.
 * The drawing (Data/World/MapData.luau, a single configuration file):
   * a political map of the great houses of 297 AC in a 1000 x 1900 viewBox, traced from a
     reference map: Stark, Arryn, Tully, Greyjoy, Lannister, Tyrell, Baratheon and Martell, each

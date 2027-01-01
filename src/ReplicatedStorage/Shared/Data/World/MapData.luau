@@ -539,6 +539,25 @@ local GEOMETRY: Geometry = {
 
 MapData.subTerritories = GEOMETRY.subTerritories
 
+-- Corrections to which province a piece of the traced land belongs to; no outline changes.
+local PROVINCE_OF: { [string]: string } = {
+	crownlands_05 = "duskendale", -- Crackclaw Point, on the mainland, was counted as Dragonstone
+	dorne_07 = "yronwood", -- so that the Boneway, from Yronwood, reaches the Dornish Marches
+}
+for _, piece in MapData.subTerritories do
+	piece.provinceId = PROVINCE_OF[piece.id] or piece.provinceId
+end
+
+-- Borders that cannot be crossed: mountains. No march route joins these provinces, and the map
+-- draws the border heavily.
+MapData.barriers = {
+	{ "moat_cailin", "the_eyrie" },
+	{ "the_eyrie", "the_twins" },
+	{ "the_eyrie", "harrenhal" },
+	{ "the_eyrie", "duskendale" },
+	{ "bitterbridge", "kingsgrave" },
+} :: { { string } }
+
 MapData.regions = {} :: { Region }
 for _, meta in REGIONS do
 	local paths: { Path } = GEOMETRY.regions[meta.id] or {}

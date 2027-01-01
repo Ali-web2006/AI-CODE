@@ -91,7 +91,7 @@ return function(t)
 		expect.truthy(armies.army_2.gather and armies.army_2.legStartDay ~= nil, "levies marching to the rally")
 		expect.equal(armies.army_6.commanderId, nil, "a leaderless army")
 		local record = jsonRoundTrip(Serializer.serialize(sim.state, 1700000000, "stark"))
-		expect.equal(record.schemaVersion, 2)
+		expect.equal(record.schemaVersion, sim.config.SchemaVersion)
 		local result = Serializer.deserialize(record, sim.config)
 		expect.truthy(result.ok, `deserialize failed: {table.concat(result.errors, "; ")}`)
 		expect.deepEqual(result.warnings, {})
@@ -112,7 +112,7 @@ return function(t)
 		expect.truthy(result.ok, `deserialize failed: {table.concat(result.errors, "; ")}`)
 		expect.deepEqual(result.warnings, {}, "no warnings for the new fields")
 		expect.deepEqual(result.state, state, "identical to a fresh campaign")
-		expect.equal(result.state.schemaVersion, 2)
+		expect.equal(result.state.schemaVersion, fx.GameConfig.SchemaVersion)
 
 		-- Pools are sized to the saved development, not the bookmark's.
 		record = jsonRoundTrip(Serializer.serialize(state, 1, nil))
@@ -181,6 +181,25 @@ return function(t)
 			expect.falsy(result.ok, `{case[1]} should be rejected`)
 			expect.anyContains(result.errors, case[3], case[1])
 		end
+	end)
+
+	t.test("a march saved over a route that no longer exists stops before it", function()
+		local sim = campaignWithArmies()
+		local record = jsonRoundTrip(Serializer.serialize(sim.state, 1, nil))
+		record.schemaVersion = 2
+		-- As saved before schema 3: one army marching Winterfell -> Barrowlands -> White Harbor, another
+		-- setting out over a removed route.
+		local army, other = record.campaign.armies.army_2, record.campaign.armies.army_1
+		army.locationId, army.route, army.legStartDay, army.legEndDay = "winterfell", { "barrowlands", "white_harbor" }, 3, 9
+		other.locationId, other.route, other.legStartDay, other.legEndDay = "riverrun", { "seagard" }, 3, 9
+		local result = Serializer.deserialize(record, sim.config)
+		expect.truthy(result.ok, `deserialize failed: {table.concat(result.errors, "; ")}`)
+		expect.deepEqual(result.state.armies.army_2.route, { "barrowlands" })
+		expect.equal(result.state.armies.army_2.legEndDay, 9)
+		expect.deepEqual(result.state.armies.army_1.route, {})
+		expect.equal(result.state.armies.army_1.legStartDay, nil)
+		expect.equal(result.state.armies.army_1.locationId, "riverrun")
+		expect.equal(sim.config.SchemaVersion, 3)
 	end)
 
 	t.test("a save loads after a retune lowered the pool, morale and supply maximums", function()

@@ -146,6 +146,8 @@ MapConfig.DuchyShades = { 0, 0.16, -0.13, 0.08, -0.2, 0.24, -0.07 }
 -- Borders (Path2D strokes: constant on-screen width at every zoom, always opaque)
 MapConfig.DuchyBorder = { color = Color3.fromRGB(62, 49, 38), thickness = 1 } :: Stroke
 MapConfig.FeatureBorder = { color = Color3.fromRGB(62, 49, 38), thickness = 1 } :: Stroke
+-- A border no army can cross (MapData.barriers): mountains.
+MapConfig.Barrier = { color = Color3.fromRGB(74, 44, 26), thickness = 3.5 } :: Stroke
 MapConfig.RegionBorder = { color = Color3.fromRGB(36, 27, 20), thickness = 2 } :: Stroke
 MapConfig.RegionGlow = { color = Color3.fromRGB(255, 232, 160), thickness = 4 } :: Stroke
 MapConfig.RegionGlowCore = { color = Color3.fromRGB(255, 255, 255), thickness = 1.5 } :: Stroke
