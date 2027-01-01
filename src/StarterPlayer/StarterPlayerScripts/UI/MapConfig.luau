@@ -71,6 +71,39 @@ MapConfig.View = {
 	MaxZoom = 3.6,
 }
 
+-- Painted land -------------------------------------------------------------------------------------
+
+-- The Houses and Terrain maps, once zoomed in to the duchies, show painted pictures of the land
+-- (UI/PaintedLand) instead of the flat colours, with the borders of UI/PaintedBorders.
+MapConfig.Paint = {
+	Season = "summer",
+	-- How far in those two maps zoom, in pixels per map unit (the others stop at View.MaxZoom).
+	MaxZoom = 5,
+	-- The close pictures (6.4 pixels per map unit) go on top of the far ones (2 per unit) from this
+	-- many screen pixels per map unit, where the far ones would look soft.
+	CloseFrom = 2.2,
+}
+
+-- The lines on painted land: widths in screen pixels, the dashes in map units.
+MapConfig.Painted = {
+	-- The dark rim that keeps the light lines readable on snow and sand.
+	Rim = { color = Color3.fromRGB(24, 20, 16), thickness = 3.5 },
+	-- Between two duchies of one realm: dashed, so it does not read as a road.
+	Duchy = { color = Color3.fromRGB(255, 255, 255), thickness = 1.5 },
+	Dash = 3.5,
+	Gap = 2.5,
+	-- Where realms meet: each one's colour along its own side (RealmOffset from the border).
+	Realm = 2.5,
+	RealmRim = 7,
+	RealmOffset = 1.2,
+	-- The mountain borders, under the lines: wide enough to show on both sides of them.
+	Barrier = 12,
+	-- The duchy under the pointer, and the rims under its ring and the selection's.
+	Hover = { color = Color3.fromRGB(255, 255, 255), thickness = 2.5 },
+	HoverRim = 5.5,
+	SelectionRim = 6,
+}
+
 -- Land tiles ---------------------------------------------------------------------------------------
 
 --[[

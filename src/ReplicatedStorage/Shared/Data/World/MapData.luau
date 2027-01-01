@@ -23,8 +23,9 @@
 
 	A path is a flat list of coordinates { x1, y1, x2, y2, ... } describing a simple polygon.
 
-	The outlines between "BEGIN GENERATED GEOMETRY" and "END GENERATED GEOMETRY" are traced from
-	the reference map by tools/mapgen/generate_map.py, which rewrites only that block.
+	The outlines between "BEGIN GENERATED GEOMETRY" and "END GENERATED GEOMETRY" were traced from
+	the reference map by tools/mapgen/generate_map.py and then redrawn to match the painted land
+	(1 January 2027), so running the generator again would undo that.
 	Neighbouring outlines share their border points exactly, so there are no gaps or overlaps.
 
 	How to add a house: give it a mapColor (and a liege, if it is a vassal) in HouseDefinitions.

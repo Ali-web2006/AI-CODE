@@ -5,6 +5,12 @@
 	each realm falls into its duchies (the game's provinces). Every tunable value (framing, zoom
 	levels, camera, colours) is in UI/MapConfig.
 
+	Painted land. In the houses and terrain modes, zoomed in past Zoom.BorderSwitch, painted pictures
+	of the land (UI/PaintedLand) lie over the flat colours, and UI/PaintedBorders draws the borders:
+	each realm's colour along its side, thin dashed lines between its duchies, nothing along the
+	sea. Names turn light with a dark outline, the duchy under the pointer and the selection get a
+	dark rim, and those two modes zoom in further (Paint.MaxZoom).
+
 	Layers inside the map container (bottom to top):
 	  DetailFills  map-sized frame holding the layer seen zoomed in: each province in its duchy
 	               shade (its realm's colour, lighter or darker), or in the Terrain mode the land's
@@ -18,6 +24,7 @@
 	               move the frames exactly like the Canvas, because Roblox redraws a ViewportFrame
 	               late when its camera moves and the colours would trail behind the borders.
 	               Tiles off the screen are hidden. The container behind them is the sea
+	  PaintedLand  map-sized frame of the painted pictures (UI/PaintedLand), shown as above
 	  DragCatcher  transparent button that receives pan, click and hover input
 	  Canvas       map-sized frame moved and resized with the view; its children are placed in
 	               scale units, so panning and zooming need no per-element work:
@@ -80,6 +87,8 @@ local Polygon = require(ReplicatedStorage.Shared.Util.Polygon)
 local ArmyLayer = require(script.Parent.Parent.UI.ArmyLayer)
 local TerrainMarks = require(script.Parent.Parent.UI.TerrainMarks)
 local FlatTriangles = require(script.Parent.Parent.UI.FlatTriangles)
+local PaintedBorders = require(script.Parent.Parent.UI.PaintedBorders)
+local PaintedLand = require(script.Parent.Parent.UI.PaintedLand)
 local Format = require(script.Parent.Parent.UI.Format)
 local MapConfig = require(script.Parent.Parent.UI.MapConfig)
 local MapIcons = require(script.Parent.Parent.UI.MapIcons)
@@ -158,6 +167,10 @@ local kingdomBorderLayer: Frame
 local selectionLayer: Frame
 local mineLayer: Frame
 local conquestLayer: Frame
+local featureBorderLayer: Frame
+local paintLayer: Frame
+local paintedBorderLayer: Frame
+local paintedHoverLayer: Frame
 local warLayer: Frame
 local legend: Frame
 local bordersToggle: TextButton
@@ -186,6 +199,9 @@ local styledBlend = -1
 local styledMode = ""
 local atlasLook = false -- kingdom borders and the atlas hover: Terrain mode past Zoom.BorderSwitch
 local zoomedIn = false -- duchies are shown (the zoom is past Zoom.BorderSwitch)
+local painted = false -- they are shown as painted land
+-- Every name on the map with its flat-map look, which painted land changes.
+local mapNames: { { label: TextLabel, halo: UIStroke, color: Color3, haloColor: Color3, thickness: number } } = {}
 local mode: MapMode = "houses"
 local selectedId: string? = nil
 local hoveredSub: Sub? = nil
@@ -233,11 +249,33 @@ local function shade(color: Color3, amount: number): Color3
 	return color:Lerp(Color3.new(0, 0, 0), -amount)
 end
 
--- The great house whose realm the province's holder belongs to: the holder, or its liege.
+-- Names are light with a dark outline on painted land, to read on snow and sand.
+local function styleNames()
+	for _, name in mapNames do
+		name.label.TextColor3 = if painted then MapConfig.Paper else name.color
+		name.halo.Color = if painted then MapConfig.Ink else name.haloColor
+		name.halo.Thickness = if painted then math.max(name.thickness, 2) else name.thickness
+		name.halo.Transparency = if painted then 0 else MapConfig.HaloTransparency
+	end
+end
+
 -- The realm a house belongs to: its liege's, else its own.
 local function realmOf(houseId: string): string
 	local definition = Content.houses[houseId]
 	return if definition and definition.liege then definition.liege else houseId
+end
+
+-- For the borders on painted land: the realm holding a duchy, the colour the flat map shows it in,
+-- and its region while the region's own realm holds it.
+local function realmSide(provinceId: string): (string, Color3, string?)
+	local view = options.store:province(provinceId)
+	local region = regions[Content.provinces[provinceId].regionId]
+	local realm = realmOf(if view then view.ownerHouseId else region.houseId)
+	if realm == region.houseId then
+		return realm, regionColors[region.id], region.id
+	end
+	local house = Content.houses[realm]
+	return realm, if house then Theme.fromRGB(house.mapColor) else Colors.Disabled, nil
 end
 
 local function paramountOf(sub: Sub): string
@@ -302,7 +340,7 @@ end
 
 -- Draws a polygon outline with a Path2D (several when the path exceeds the point limit); `open`
 -- draws the points as a line with two ends instead.
-local function outline(parent: GuiObject, path: Polygon.Path, style: Stroke, open: boolean?)
+local function outline(parent: GuiObject, path: Polygon.Path, style: Stroke, open: boolean?, z: number?)
 	local n = #path // 2
 	local points: { Path2DControlPoint } = {}
 	for i = 1, n do
@@ -335,6 +373,7 @@ local function outline(parent: GuiObject, path: Polygon.Path, style: Stroke, ope
 		line.Color3 = style.color
 		line.Thickness = style.thickness
 		line.Closed = closed
+		line.ZIndex = z or 1
 		line:SetControlPoints(chunk)
 		line.Parent = parent
 	end
@@ -505,12 +544,24 @@ local function rebuildMine()
 			end
 		end
 	end
-	local key = `{if previewHouseId then "picked " else ""}{table.concat(owned, ",")}`
+	local key = `{if painted then "painted " else ""}{if previewHouseId then "picked " else ""}{table.concat(owned, ",")}`
 	if key == mineKey then
 		return
 	end
 	mineKey = key
 	mineLayer:ClearAllChildren()
+	-- On painted land no line runs along the sea (a house picked on the home screen is a highlight,
+	-- not a border, and keeps its whole outline).
+	if painted and not previewHouseId then
+		local set: { [string]: boolean } = {}
+		for _, provinceId in owned do
+			set[provinceId] = true
+		end
+		for _, stretch in PaintedBorders.landOutline(set) do
+			outline(mineLayer, stretch.path, MapConfig.OwnProvinces, not stretch.closed)
+		end
+		return
+	end
 	-- One outline around all of them, so your lands do not break up the realm view.
 	local paths = {}
 	for _, provinceId in owned do
@@ -541,12 +592,15 @@ local function rebuildConquests()
 		if over then
 			table.insert(found, { id = provinceId, style = { color = over, thickness = MapConfig.OccupiedThickness } })
 			table.insert(parts, `{provinceId}:{view.occupierHouseId}`)
-		elseif realmOf(view.ownerHouseId) ~= first.region.houseId then
-			table.insert(found, { id = provinceId, style = MapConfig.RegionBorder })
+		elseif realmOf(view.ownerHouseId) ~= first.region.houseId and (not painted or PaintedBorders.isIsland(provinceId)) then
+			-- (On painted land the border colours show a conquest, but an island has no border.)
+			local _, color = realmSide(provinceId)
+			local style = if painted then { color = color, thickness = MapConfig.OccupiedThickness } else MapConfig.RegionBorder
+			table.insert(found, { id = provinceId, style = style })
 			table.insert(parts, `{provinceId}={view.ownerHouseId}`)
 		end
 	end
-	local key = table.concat(parts, ",")
+	local key = `{if painted then "painted " else ""}{table.concat(parts, ",")}`
 	if key == conquestKey then
 		return
 	end
@@ -600,7 +654,10 @@ local function rebuildSelection()
 		return
 	end
 	for _, path in provinceOutlines[provinceId] or {} do
-		outline(selectionLayer, path, MapConfig.Selection)
+		if painted then
+			outline(selectionLayer, path, { color = MapConfig.Painted.Rim.color, thickness = MapConfig.Painted.SelectionRim }, false, 1)
+		end
+		outline(selectionLayer, path, MapConfig.Selection, false, 2)
 	end
 end
 
@@ -651,6 +708,20 @@ local function repaintProvince(provinceId: string)
 	end
 end
 
+-- On painted land the duchy under the pointer is ringed instead of lightened.
+local function rebuildPaintedHover()
+	paintedHoverLayer:ClearAllChildren()
+	local sub = hoveredSub
+	if not painted or not sub then
+		return
+	end
+	local style = MapConfig.Painted
+	for _, path in provinceOutlines[sub.data.provinceId] or {} do
+		outline(paintedHoverLayer, path, { color = style.Rim.color, thickness = style.HoverRim }, false, 1)
+		outline(paintedHoverLayer, path, style.Hover, false, 2)
+	end
+end
+
 local function setHover(sub: Sub?)
 	if sub == hoveredSub then
 		return
@@ -666,6 +737,7 @@ local function setHover(sub: Sub?)
 		if after then
 			repaintProvince(after)
 		end
+		rebuildPaintedHover()
 	end
 	local regionId = if sub then sub.region.id else nil
 	if regionId ~= hoveredRegionId then
@@ -713,6 +785,15 @@ local function visibleMiddle(): Vector2
 	return Vector2.new((insets.left + size.X - insets.right) / 2, (insets.top + size.Y - insets.bottom) / 2)
 end
 
+-- Loads and draws what is on screen of the painted land.
+local function paintView()
+	local size = viewSize()
+	local minX, minY = -offset.X / zoom, -offset.Y / zoom
+	local maxX, maxY = (size.X - offset.X) / zoom, (size.Y - offset.Y) / zoom
+	PaintedLand.update(minX, minY, maxX, maxY, zoom * options.getScale())
+	PaintedBorders.cull(minX, minY, maxX, maxY)
+end
+
 -- The zoom that shows all of Westeros: the frame's height fits the uncovered map area.
 local function wholeZoom(): number
 	local bounds = MapConfig.View.Bounds
@@ -757,9 +838,30 @@ end
 -- by province); in the Terrain atlas, kingdom borders in the house colours instead of black ones.
 local function updateBorders()
 	local data = mode ~= "houses" and mode ~= "terrain"
-	duchyBorderLayer.Visible = duchyBordersVisible and (zoomedIn or data) and not atlasLook
-	regionBorderLayer.Visible = not atlasLook
-	kingdomBorderLayer.Visible = atlasLook
+	duchyBorderLayer.Visible = duchyBordersVisible and (zoomedIn or data) and not atlasLook and not painted
+	regionBorderLayer.Visible = not atlasLook and not painted
+	kingdomBorderLayer.Visible = atlasLook and not painted
+	featureBorderLayer.Visible = not painted
+	paintedBorderLayer.Visible = painted
+end
+
+-- Swaps the flat land's look for the painted one, or back.
+local function setPainted(on: boolean)
+	if on == painted then
+		return
+	end
+	painted = on
+	paintLayer.Visible = on
+	styleNames()
+	rebuildMine()
+	rebuildConquests()
+	rebuildSelection()
+	if on then
+		PaintedBorders.update(realmSide, duchyBordersVisible)
+		paintView()
+	else
+		PaintedLand.release()
+	end
 end
 
 --[[
@@ -777,11 +879,13 @@ local function applyBlend(t: number, detailed: boolean)
 	detailLayer.Visible = t > 0
 	container.BackgroundColor3 = if mode == "terrain" then MapConfig.Sea:Lerp(MapConfig.Atlas.Sea, t) else MapConfig.Sea
 	local atlas = mode == "terrain" and detailed
-	if atlas ~= atlasLook or detailed ~= zoomedIn then
+	local paint = detailed and (mode == "houses" or mode == "terrain")
+	if atlas ~= atlasLook or detailed ~= zoomedIn or paint ~= painted then
 		local sub = hoveredSub
 		setHover(nil)
 		atlasLook = atlas
 		zoomedIn = detailed
+		setPainted(paint)
 		updateBorders()
 		setHover(sub)
 	else
@@ -856,9 +960,12 @@ local function minZoom(): number
 	return math.max(wholeZoom() * MapConfig.View.MinZoomFactor, ZOOM_FLOOR)
 end
 
--- View.MaxZoom, or further in where the Close zoom level lies beyond it, so it can be reached.
+-- View.MaxZoom (Paint.MaxZoom on the painted maps), or further in where the Close zoom level lies
+-- beyond it, so it can be reached.
 local function maxZoom(): number
-	return math.max(MapConfig.View.MaxZoom, wideZoom() * MapConfig.Zoom.Close, minZoom())
+	local paints = mode == "houses" or mode == "terrain"
+	local limit = if paints then MapConfig.Paint.MaxZoom else MapConfig.View.MaxZoom
+	return math.max(limit, wideZoom() * MapConfig.Zoom.Close, minZoom())
 end
 
 --[[
@@ -910,12 +1017,15 @@ local function applyView()
 	local origin = Vector2.new(math.round(offset.X), math.round(offset.Y))
 	local position = UDim2.fromOffset(origin.X, origin.Y)
 	local size = UDim2.fromOffset(math.round(MAP_WIDTH * zoom), math.round(MAP_HEIGHT * zoom))
-	for _, frame in { detailLayer, fillsLayer, canvas } do
+	for _, frame in { detailLayer, fillsLayer, paintLayer, canvas } do
 		frame.Position = position
 		frame.Size = size
 	end
 	cullTiles(origin)
 	styleForZoom()
+	if painted then
+		paintView()
+	end
 end
 
 -- The map point at the middle of the uncovered map area.
@@ -1457,12 +1567,15 @@ local function buildBorders()
 			end
 		end
 	end
-	local features = layer("FeatureBorders", 2)
+	featureBorderLayer = layer("FeatureBorders", 2)
 	for _, feature in MapData.specialFeatures do
 		for _, path in feature.paths do
-			outline(features, path, MapConfig.FeatureBorder)
+			outline(featureBorderLayer, path, MapConfig.FeatureBorder)
 		end
 	end
+	paintedBorderLayer = layer("PaintedBorders", 3)
+	paintedBorderLayer.Visible = false
+	PaintedBorders.mount(paintedBorderLayer, provinceOutlines)
 	regionBorderLayer = layer("RegionBorders", 3)
 	for _, region in MapData.regions do
 		for _, path in region.paths do
@@ -1513,6 +1626,7 @@ local function buildBorders()
 	end
 	conquestLayer = layer("Conquests", 4)
 	mineLayer = layer("OwnProvinces", 5)
+	paintedHoverLayer = layer("PaintedHover", 5)
 	selectionLayer = layer("Selection", 6)
 end
 
@@ -1538,6 +1652,7 @@ local function textLabel(props: { [string]: any }, halo: Color3): (TextLabel, UI
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
 		Parent = label,
 	})
+	table.insert(mapNames, { label = label, halo = stroke, color = props.TextColor3, haloColor = halo, thickness = stroke.Thickness })
 	return label, stroke
 end
 
@@ -1830,6 +1945,9 @@ end
 local function setDuchyBordersVisible(visible: boolean)
 	duchyBordersVisible = visible
 	updateBorders()
+	if painted then
+		PaintedBorders.update(realmSide, visible)
+	end
 	bordersToggle.Text = if visible then "Duchy borders: on" else "Duchy borders: off"
 	UI.setSelected(bordersToggle, visible)
 end
@@ -2001,6 +2119,8 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 	-- The two looks of the land, each a map-sized frame moved with the canvas (see the header).
 	detailLayer = UI.create("Frame", { Name = "DetailFills", BackgroundTransparency = 1, Visible = false, ZIndex = 1, Parent = container })
 	fillsLayer = UI.create("Frame", { Name = "Fills", BackgroundTransparency = 1, ZIndex = 2, Parent = container })
+	paintLayer = UI.create("Frame", { Name = "PaintedLand", BackgroundTransparency = 1, Visible = false, ZIndex = 3, Parent = container })
+	PaintedLand.mount(paintLayer)
 
 	local dragCatcher = UI.create("TextButton", {
 		Name = "DragCatcher",
@@ -2008,7 +2128,7 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
-		ZIndex = 3,
+		ZIndex = 4,
 		Parent = container,
 	})
 
@@ -2016,7 +2136,7 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 		Name = "Canvas",
 		Size = UDim2.fromOffset(MAP_WIDTH * zoom, MAP_HEIGHT * zoom),
 		BackgroundTransparency = 1,
-		ZIndex = 4,
+		ZIndex = 5,
 		Parent = container,
 	})
 
@@ -2076,6 +2196,7 @@ function MapController.highlight(houseId: string?)
 end
 
 function MapController.setMode(newMode: MapMode)
+	local centre = viewCentre()
 	mode = newMode
 	for id, button in modeButtons do
 		UI.setSelected(button, id == mode)
@@ -2089,6 +2210,11 @@ function MapController.setMode(newMode: MapMode)
 	updateGarrisonLabels()
 	-- The blend between the political and atlas looks depends on the mode.
 	styleForZoom()
+	-- The data modes do not zoom in as far as the painted ones.
+	if zoom > maxZoom() then
+		stopCamera()
+		setView(centre, maxZoom())
+	end
 end
 
 function MapController.select(provinceId: string?)
@@ -2144,6 +2270,9 @@ function MapController.refresh(changes: ReplicaStore.ChangeSet)
 		rebuildMine()
 		conquestKey = if changes.full then "" else conquestKey
 		rebuildConquests()
+		if painted then
+			PaintedBorders.update(realmSide, duchyBordersVisible)
+		end
 	end
 	if all or changes.war then
 		rebuildWarMarkers()

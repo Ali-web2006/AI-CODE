@@ -311,12 +311,17 @@ end
 local downloads = { held = false, asked = {} }
 local services = {
 	ContentProvider = {
-		PreloadAsync = function(_, list)
+		PreloadAsync = function(_, list, callback)
 			for _, instance in list do
 				downloads.asked[instance.Name] = true
 			end
 			while downloads.held do
 				task.wait()
+			end
+			if callback then
+				for _, instance in list do
+					callback(instance.Name, roblox.Enum.AssetFetchStatus.Success)
+				end
 			end
 		end,
 	},
@@ -823,6 +828,20 @@ local function screenAt(x: number, y: number)
 end
 local MapController = requirePath("StarterPlayer.StarterPlayerScripts.Controllers.MapController")
 local MapConfig = requirePath("StarterPlayer.StarterPlayerScripts.UI.MapConfig")
+-- On painted land (the Houses and Terrain maps zoomed in) the borders are UI/PaintedBorders', and
+-- the lines between duchies are its white dashes.
+local function paintedDashes(): number
+	local borders = mapRoot:FindFirstChild("PaintedBorders", true)
+	local shown = 0
+	if borders.Visible then
+		for _, line in reals[borders]:GetDescendants() do
+			if line.ClassName == "Path2D" and line.Color3 == MapConfig.Painted.Duchy.color and line.Parent.Visible then
+				shown += 1
+			end
+		end
+	end
+	return shown
+end
 local winterfellAt = screenAt(Content.provinces.winterfell.position.x, Content.provinces.winterfell.position.y)
 check(startSettled and renderStepped:connectedCount() == 0, "the first view glides to the seat and lets go of RenderStepped when it lands")
 -- (The first view is the wide view: the 1280 px map area's width over the frame's.)
@@ -841,7 +860,7 @@ do
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 	MapController.focusProvince("winterfell", wideZoomAt(816) * (zooms.BlendStart + (zooms.BlendEnd - zooms.BlendStart) * zooms.BorderSwitch) * 1.01)
 	settle()
-	check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE\nWOLFSWOOD", "TextLabel") ~= nil and duchyBorders.Visible, "scrolling closer shows the duchies")
+	check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE\nWOLFSWOOD", "TextLabel") ~= nil and paintedDashes() > 0, "scrolling closer shows the duchies")
 	local canvas = mapRoot:FindFirstChild("Canvas")
 	local boxes, clashes = {}, {}
 	for _, provinceId in Content.provinceIds do
@@ -891,9 +910,9 @@ check(mapRoot:FindFirstChild("Glow_vale", true).Visible == false, "moving over t
 mapRoot.MouseLeave:Fire()
 
 click(findByText("Duchy borders: on", "TextButton"))
-check(duchyBorders.Visible == false, "the duchy border toggle hides the thin borders")
+check(duchyBorders.Visible == false and paintedDashes() == 0, "the duchy border toggle hides the thin borders")
 click(findByText("Duchy borders: off", "TextButton"))
-check(duchyBorders.Visible == true, "and shows them again")
+check(paintedDashes() > 0, "and shows them again")
 click(findByText("Terrain", "TextButton"))
 click(findByText("Houses", "TextButton"))
 
@@ -1583,7 +1602,7 @@ local function mapCameraChecks()
 		check(flyToProvince("winterfell", atlasZoom), "a flight down to the duchies")
 		local winterfellShade, wolfswoodShade = colourOf(detailFills, "winterfell"), colourOf(detailFills, "wolfswood")
 		check(winterfellShade ~= nil and wolfswoodShade ~= nil and winterfellShade ~= wolfswoodShade, "neighbouring duchies of one realm differ in shade")
-		check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE NORTH", "TextLabel") == nil and duchyBorders.Visible,
+		check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE NORTH", "TextLabel") == nil and paintedDashes() > 0,
 			"the duchies are named and bordered, the realm names are gone")
 		click(findByText("[ ]", "TextButton"))
 		settle()
@@ -1908,7 +1927,7 @@ local function mapCameraChecks()
 		"a castle is named under its icon, unless its duchy name already says so")
 	check(detailFills.Visible and not fills.Visible and not northLabel.Visible, "the realm colours and names are gone")
 	local kingdomBorders = mapRoot:FindFirstChild("KingdomBorders", true)
-	check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and duchyBorders.Visible, "realm and duchy borders are drawn")
+	check(not mapRoot:FindFirstChild("RegionBorders", true).Visible and not kingdomBorders.Visible and paintedDashes() > 0, "the painted land's borders are drawn")
 	local atlasLand = detailFills
 	local function atlasColours()
 		local colours = {}
@@ -1927,7 +1946,8 @@ local function mapCameraChecks()
 
 	-- Terrain mode keeps the atlas: kingdom borders in the house colours, a faint fill on hover.
 	click(guiRoot():FindFirstChild("Mode_terrain", true))
-	check(kingdomBorders.Visible and not mapRoot:FindFirstChild("RegionBorders", true).Visible and seaIs(MapConfig.Atlas.Sea), "the Terrain mode zoomed in is the atlas, with its pale sea")
+	check(mapRoot:FindFirstChild("PaintedLand").Visible and not kingdomBorders.Visible and not mapRoot:FindFirstChild("RegionBorders", true).Visible and seaIs(MapConfig.Atlas.Sea),
+		"the Terrain mode zoomed in is painted too, over the atlas and its pale sea")
 	local borderColours = {}
 	for _, line in reals[kingdomBorders]:GetChildren() do
 		borderColours[line.Color3:ToHex()] = true
@@ -2557,6 +2577,339 @@ local function mapTruthChecks()
 	check(is(fillOf("winterfell"), { 203, 210, 212 }), "and back again, in the pale colour of the North")
 end
 mapTruthChecks()
+
+-- Painted land zoomed in (UI/PaintedLand and UI/PaintedBorders) ------------------------------------
+local function paintedChecks()
+	local MapController = requirePath("StarterPlayer.StarterPlayerScripts.Controllers.MapController")
+	local MapConfig = requirePath("StarterPlayer.StarterPlayerScripts.UI.MapConfig")
+	local PaintedLand = requirePath("StarterPlayer.StarterPlayerScripts.UI.PaintedLand")
+	local Polygon = requirePath("ReplicatedStorage.Shared.Util.Polygon")
+	local paint = mapRoot:FindFirstChild("PaintedLand")
+	local canvas = mapRoot:FindFirstChild("Canvas")
+	local function layer(name: string)
+		return mapRoot:FindFirstChild(name, true)
+	end
+	local function mode(name: string)
+		click(guiRoot():FindFirstChild(`Mode_{name}`, true))
+	end
+	local function zoom(): number
+		return canvas.Size.Y.Offset / MapData.height
+	end
+	local function focus(provinceId: string, at: number)
+		MapController.focusProvince(provinceId, at)
+		settle()
+		task.wait(0.05) -- let the loads finish
+	end
+	local function pictures(set: string): { any }
+		local found = {}
+		for _, node in reals[paint:FindFirstChild(set)]:GetChildren() do
+			table.insert(found, wrap(node))
+		end
+		return found
+	end
+	-- The map rectangle a picture covers, and the one on screen (1280 x 720).
+	local function rectOf(label)
+		local x, y = label.Position.X.Scale * MapData.width, label.Position.Y.Scale * MapData.height
+		local side = label.Size.X.Scale * MapData.width
+		return x, y, side, label.Size.Y.Scale * MapData.height
+	end
+	local function onScreen()
+		local z = zoom()
+		local minX, minY = -canvas.Position.X.Offset / z, -canvas.Position.Y.Offset / z
+		return minX, minY, minX + 1280 / z, minY + 720 / z
+	end
+	local function covered(): boolean
+		local minX, minY, maxX, maxY = onScreen()
+		for i = 0, 10 do
+			for j = 0, 10 do
+				local x, y = minX + (maxX - minX) * i / 10, minY + (maxY - minY) * j / 10
+				local under = false
+				for _, label in pictures("ClosePictures") do
+					local px, py, side = rectOf(label)
+					under = under or (label.Visible and x >= px and x <= px + side and y >= py and y <= py + side)
+				end
+				if not under then
+					return false
+				end
+			end
+		end
+		return true
+	end
+
+	mode("houses")
+	MapController.showWide(nil)
+	settle()
+	check(paint ~= nil and not paint.Visible and layer("RegionBorders").Visible, "the wide view keeps the flat realms, no painting")
+	local far = pictures("FarPictures")
+	local farLoaded = 0
+	for _, label in far do
+		farLoaded += if label.Visible then 1 else 0
+	end
+	check(#far == 8 and farLoaded == 8 and far[1].Image:match("^rbxassetid://%d+$") ~= nil, `the eight far pictures are loaded from the start ({farLoaded})`)
+
+	downloads.held = true
+	focus("harrenhal", 4)
+	local close = pictures("ClosePictures")
+	local hidden = 0
+	for _, label in close do
+		hidden += if label.Visible then 0 else 1
+	end
+	-- Every close picture on screen and one around is asked for, none beyond one and a half.
+	local minX, minY, maxX, maxY = onScreen()
+	local missing, stray = 0, 0
+	for row = 1, 12 do
+		for column = 1, 6 do
+			local x, y = 56.25 + (column - 1) * 158.75, -3.125 + (row - 1) * 158.75
+			local function within(margin: number): boolean
+				local side = 160 * margin
+				return x < maxX + side and x + 160 > minX - side and y < maxY + side and y + 160 > minY - side
+			end
+			local there = layer(string.format("land_summer_r%02d_c%d", row, column)) ~= nil
+			missing += if within(0.99) and not there then 1 else 0
+			stray += if there and not within(1.51) then 1 else 0
+		end
+	end
+	check(paint.Visible and #close > 0 and missing == 0 and stray == 0, `zoomed in, the close pictures on screen and one around are asked for ({#close}: {missing} missing, {stray} far off)`)
+	check(hidden == #close, "none shows until it has loaded: today's land stays under it")
+	downloads.held = false
+	task.wait(0.05)
+	check(covered(), "once loaded the close pictures cover the whole screen")
+	local sample
+	for _, label in pictures("ClosePictures") do
+		if label.Name == "land_summer_r08_c4" then
+			sample = label
+		end
+	end
+	local x, y, w, h = 0, 0, 0, 0
+	if sample then
+		x, y, w, h = rectOf(sample)
+	end
+	-- (UDim2 scales are single floats: a thousandth of a map unit is exact enough.)
+	check(sample ~= nil and math.abs(x - 532.5) < 1e-3 and math.abs(y - 1108.125) < 1e-3 and math.abs(w - 160) < 1e-3 and math.abs(h - 160) < 1e-3
+		and sample.Image == "rbxassetid://93549897626062", "a picture lies where pictures.csv puts it, square, with its id")
+	check(paint.Position == canvas.Position and paint.Size == canvas.Size and paint.ZIndex < canvas.ZIndex, "the painting moves with the map, under the borders")
+
+	-- A picture with no id leaves today's land there.
+	local kept = PaintedLand.Ids.summer.land_summer_r11_c2
+	PaintedLand.Ids.summer.land_summer_r11_c2 = nil
+	focus("the_arbor", 4)
+	check(#pictures("ClosePictures") > 0 and layer("land_summer_r11_c2") == nil and layer("land_summer_r11_c3") ~= nil, "a missing id draws nothing there")
+	check(layer("land_summer_r08_c4") == nil, "pictures far from the screen are let go")
+	PaintedLand.Ids.summer.land_summer_r11_c2 = kept
+
+	-- Borders: nothing along the sea, duchies dashed, realms in their two colours.
+	focus("harrenhal", 2.5)
+	local borders = layer("PaintedBorders")
+	check(borders.Visible and not layer("DuchyBorders").Visible and not layer("RegionBorders").Visible and not layer("FeatureBorders").Visible, "painted land has its own borders")
+	local outlines = {}
+	for _, id in Content.provinceIds do
+		local paths = {}
+		for _, sub in MapData.subTerritories do
+			if sub.provinceId == id then
+				for _, path in sub.paths do
+					table.insert(paths, path)
+				end
+			end
+		end
+		outlines[id] = Polygon.unionOutline(paths)
+	end
+	for _, feature in MapData.specialFeatures do
+		outlines[feature.id] = feature.paths
+	end
+	-- How many duchies and features a point lies on: one alone is coast.
+	local function touching(px: number, py: number): number
+		local found = 0
+		for _, paths in outlines do
+			if #Polygon.sharedRuns({ px, py, px, py }, paths, 0.6) > 0 then
+				found += 1
+			end
+		end
+		return found
+	end
+	local PaintedBorders = requirePath("StarterPlayer.StarterPlayerScripts.UI.PaintedBorders")
+	PaintedBorders.cull(-1e4, -1e4, 1e4, 1e4) -- make every line of the map
+	local coast, sampled, dashes, colours = 0, 0, 0, {}
+	local white = MapConfig.Painted.Duchy.color
+	local count = 0
+	for _, line in reals[borders]:GetDescendants() do
+		if line.ClassName == "Path2D" then
+			local points = controlPoints[wrap(line)]
+			if line.Color3 == white then
+				dashes += 1
+			elseif line.Color3 ~= MapConfig.Painted.Rim.color and line.Color3 ~= MapConfig.Barrier.color then
+				colours[line.Color3:ToHex()] = true
+			end
+			for _, point in points do
+				count += 1
+				if count % 7 == 0 then -- every seventh point is plenty
+					sampled += 1
+					coast += if touching(point.Position.X.Scale * MapData.width, point.Position.Y.Scale * MapData.height) < 2 then 1 else 0
+				end
+			end
+		end
+	end
+	check(sampled > 200 and coast == 0, `no painted border runs along the sea ({coast} of {sampled} sampled points)`)
+	local realmColours = 0
+	for _ in colours do
+		realmColours += 1
+	end
+	check(dashes > 300 and realmColours >= 8, `duchies are dashed ({dashes} dashes) and realms lined in their colours ({realmColours})`)
+	-- Each colour lies on its own side: the middle of its longest piece, as drawn at this zoom, is in
+	-- a duchy the flat map paints in that colour.
+	local function flatColour(id: string)
+		local regionId = Content.provinces[id].regionId
+		local houseId = store:province(id).ownerHouseId
+		local realm = Content.houses[houseId].liege or houseId
+		for _, region in MapData.regions do
+			if region.id == regionId and region.houseId == realm then
+				return MapConfig.RealmColors[regionId] or roblox.Color3.fromRGB(table.unpack(Content.houses[realm].mapColor))
+			end
+		end
+		return roblox.Color3.fromRGB(table.unpack(Content.houses[realm].mapColor))
+	end
+	local function duchyAt(px: number, py: number): string?
+		for _, id in Content.provinceIds do
+			for _, loop in outlines[id] do
+				if Polygon.contains(loop, px, py) then
+					return id
+				end
+			end
+		end
+		return nil
+	end
+	local sides, wrongSide = 0, 0
+	local z = zoom()
+	local offsets: { [any]: { [string]: { any } } } = {} -- per border, each colour's pixel offsets
+	for _, line in reals[borders]:GetDescendants() do
+		if line.ClassName == "Path2D" and string.find(line.Parent.Name, "_lined", 1, true)
+			and line.Color3 ~= MapConfig.Painted.Rim.color and line.Color3 ~= MapConfig.Barrier.color then
+			local byColour = offsets[line.Parent] or {}
+			offsets[line.Parent] = byColour
+			local list = byColour[line.Color3:ToHex()] or {}
+			byColour[line.Color3:ToHex()] = list
+			for _, point in controlPoints[wrap(line)] do
+				table.insert(list, roblox.Vector2.new(point.Position.X.Offset, point.Position.Y.Offset))
+			end
+			local drawn = {}
+			for _, point in controlPoints[wrap(line)] do
+				local p = point.Position
+				table.insert(drawn, roblox.Vector2.new(p.X.Scale * MapData.width + p.X.Offset / z, p.Y.Scale * MapData.height + p.Y.Offset / z))
+			end
+			local middle, longest = nil, -1
+			for i = 1, #drawn - 1 do
+				if (drawn[i + 1] - drawn[i]).Magnitude > longest then
+					middle, longest = (drawn[i] + drawn[i + 1]) / 2, (drawn[i + 1] - drawn[i]).Magnitude
+				end
+			end
+			local duchy = duchyAt(middle.X, middle.Y)
+			sides += 1
+			wrongSide += if duchy and flatColour(duchy) == line.Color3 then 0 else 1
+		end
+	end
+	check(sides > 20 and wrongSide == 0, `each realm colour runs along its own side of the border ({wrongSide} of {sides} wrong)`)
+	local vertices, stacked = 0, 0
+	for _, byColour in offsets do
+		local both = {}
+		for _, list in byColour do
+			table.insert(both, list)
+		end
+		if #both == 2 and #both[1] == #both[2] then
+			for i, offsetA in both[1] do
+				vertices += 1
+				stacked += if (offsetA - both[2][i]).Magnitude < 1.5 then 1 else 0
+			end
+		end
+	end
+	check(vertices > 100 and stacked == 0, `and the two colours stay side by side, in whole pixels ({stacked} of {vertices} points on top of each other)`)
+	local function linesAlong(a: string, b: string): (number, { [string]: boolean })
+		local dashed, found = 0, {}
+		for _, line in reals[borders]:GetDescendants() do
+			if line.ClassName == "Path2D" and line.Parent.Visible and string.find(line.Parent.Name, `{a}_{b}_`, 1, true) then
+				if line.Color3 == white then
+					dashed += 1
+				else
+					found[line.Color3:ToHex()] = true
+				end
+			end
+		end
+		return dashed, found
+	end
+	local function ordered(a: string, b: string): (string, string)
+		local ia, ib = table.find(Content.provinceIds, a) :: number, table.find(Content.provinceIds, b) :: number
+		return if ia < ib then a else b, if ia < ib then b else a
+	end
+	focus("the_twins", 2.5)
+	local a, b = ordered("moat_cailin", "the_twins")
+	local dashed, found = linesAlong(a, b)
+	check(dashed == 0 and found[MapConfig.RealmColors.north:ToHex()] ~= nil, "the North meets the Riverlands in two house colours")
+	local asWas = networkCopy(host:syncPayload(1))
+	local taken = networkCopy(host:syncPayload(1))
+	taken.campaign.provinces.the_twins.ownerHouseId = "stark"
+	store:applyFull(taken)
+	check(select(1, linesAlong(a, b)) > 0, "a duchy taken by the North is divided from it by a dashed line only")
+	store:applyFull(asWas)
+	check(select(1, linesAlong(a, b)) == 0, "and back again")
+	focus("kings_landing", 2.5)
+	local c, d = ordered("kings_landing", "storms_end")
+	dashed, found = linesAlong(c, d)
+	check(dashed == 0 and found[MapConfig.RealmColors.crownlands:ToHex()] ~= nil and found[roblox.Color3.fromRGB(table.unpack(Content.houses.baratheon.mapColor)):ToHex()] ~= nil,
+		"the Crownlands and the Stormlands, one house's two realms, keep their two colours")
+	local toggle = findByText("Duchy borders: on", "TextButton")
+	click(toggle)
+	local shownDashes = 0
+	for _, line in reals[borders]:GetDescendants() do
+		if line.ClassName == "Path2D" and line.Color3 == white and line.Parent.Visible then
+			shownDashes += 1
+		end
+	end
+	check(shownDashes == 0, "the duchy border switch hides the dashed lines")
+	click(findByText("Duchy borders: off", "TextButton"))
+
+	-- Names, hover and selection.
+	local duchy = layer("DuchyLabel_harrenhal")
+	local function halo(label)
+		return label:FindFirstChildOfClass("UIStroke")
+	end
+	check(duchy.TextColor3 == MapConfig.Paper and halo(duchy).Color == MapConfig.Ink, "names are light with a dark outline on the painting")
+	local function strokes(name: string): { [string]: number }
+		local found = {}
+		for _, line in reals[layer(name)]:GetDescendants() do
+			if line.ClassName == "Path2D" and line.Parent.Visible then
+				found[line.Color3:ToHex()] = (found[line.Color3:ToHex()] or 0) + 1
+			end
+		end
+		return found
+	end
+	local harrenhal = Content.provinces.harrenhal.position
+	local z = zoom()
+	UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(canvas.Position.X.Offset + harrenhal.x * z, canvas.Position.Y.Offset + harrenhal.y * z, 0) })
+	local hover = strokes("PaintedHover")
+	check(hover[MapConfig.Painted.Hover.color:ToHex()] ~= nil and hover[MapConfig.Painted.Rim.color:ToHex()] ~= nil, "the duchy under the pointer is ringed, on a dark rim")
+	UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(canvas.Position.X.Offset + 990 * z, canvas.Position.Y.Offset + 20 * z, 0) })
+	check(next(strokes("PaintedHover")) == nil, "and not once it leaves")
+	MapController.select("harrenhal")
+	local selected = strokes("Selection")
+	check(selected[MapConfig.Selection.color:ToHex()] ~= nil and selected[MapConfig.Painted.Rim.color:ToHex()] ~= nil, "the selection keeps its gold line, on a dark rim")
+
+	-- Closer in on the painted maps.
+	focus("harrenhal", 1000)
+	check(math.abs(zoom() - MapConfig.Paint.MaxZoom) < 1e-3, `the Houses map zooms in to {MapConfig.Paint.MaxZoom}`)
+	mode("terrain")
+	check(paint.Visible and borders.Visible and not layer("KingdomBorders").Visible and math.abs(zoom() - MapConfig.Paint.MaxZoom) < 1e-3, "and so does the Terrain map, painted too")
+	for _, name in { "realm", "relations", "wealth", "military" } do
+		mode(name)
+		check(not paint.Visible and not borders.Visible and layer("RegionBorders").Visible and layer("DuchyBorders").Visible
+			and zoom() <= MapConfig.View.MaxZoom + 1e-3 and duchy.TextColor3 == MapConfig.Ink,
+			`the {name} map is not painted, and stops at {MapConfig.View.MaxZoom}`)
+	end
+	mode("houses")
+	check(paint.Visible and duchy.TextColor3 == MapConfig.Paper, "the Houses map shows the painting again")
+	MapController.select(nil)
+	MapController.showWide(nil)
+	settle()
+	check(not paint.Visible and layer("RegionBorders").Visible and duchy.TextColor3 == MapConfig.Ink, "zoomed out it is as before")
+end
+paintedChecks()
 
 -- The 3D scene ------------------------------------------------------------------------------------
 local function sceneChecks()

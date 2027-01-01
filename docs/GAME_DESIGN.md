@@ -491,8 +491,14 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     (anchor) and landmarks (tower). House crests appear on army banners, not on the map.
 * The drawing is presentation only. Who holds a province is game state: the Freys and Boltons
   hold provinces inside the Tully and Stark regions, which the Realm map mode shows.
-* Small terrain marks (peaks, trees, reeds, dune strokes) are drawn faintly over the land. The
-  North is painted pale and Dorne sandy; army flags keep the house colours.
+* Small terrain marks (peaks, trees, reeds, dune strokes) are drawn faintly over the flat land.
+  The North is painted pale and Dorne sandy; army flags keep the house colours.
+* **Painted land** (Houses and Terrain, zoomed in to the duchies): painted pictures of the land
+  replace the flat colours. Where two realms meet, each one's colour runs along its own side;
+  duchies of one realm are divided by a thin dashed line; mountain borders keep a dark edge;
+  nothing is drawn along the sea. Names are light with a dark outline, and the duchy under the
+  pointer and the selected one are ringed on a dark rim. These two maps zoom in to 5 pixels per
+  map unit; the others stop at 3.6. Zoomed out, and in the other modes, the map stays flat.
 * Map modes:
   * Houses (default): the realms, and their duchies zoomed in.
   * Realm: the colour of the house that holds each province today.
@@ -515,9 +521,10 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
   * **Colour** is the realm of whoever holds the land: its own region's colour while the region's
     great house or a vassal of it holds it, else the conqueror's. Vassals are set by `liege` in
     the house definitions (Frey to Tully, Bolton to Stark).
-  * The Terrain mode zoomed in becomes an atlas of the land with kingdom borders in the house
-    colours. The data modes (Realm, Relations, Wealth, Military) keep their colours at every zoom
-    and always show duchy borders. A toggle hides the duchy borders.
+  * The Houses and Terrain modes zoomed in show the painted land (above); the Terrain mode's
+    atlas colours show only where a picture has not loaded. The data modes (Realm, Relations,
+    Wealth, Military) keep their colours at every zoom and always show duchy borders. A toggle
+    hides the duchy borders.
 * Hovering land outlines the whole region, lights up the duchy when duchies are shown, and shows
   a tooltip with the region, the realm's ruling house and the province's owner, development and
   income.

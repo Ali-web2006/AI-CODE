@@ -302,6 +302,10 @@ Save record (schema version 5, `CampaignSerializer`):
     garrison pool above its province's current maximum, or an army's morale or supply above
     `MoraleMax` or `SupplyMax`, is lowered to the maximum with a warning, as
     `Military.processMonth` does in play. Negative or fractional values still fail the load.
+  * Redrawn coasts: once the loaded campaign passes the invariants, `fitToMap` puts what the new
+    drawing leaves at sea back ashore, with warnings: idle armies to the nearest land of their
+    duchy; marches now crossing water re-planned, or halted; voyages not yet sailed cancelled and
+    refunded; landings and battles moved to the shore. No schema change.
 * **Which slot may be written** (`CampaignStorage`, whose functions are `CampaignHost`'s save and
   load methods): a campaign writes a slot only if it loaded it,
   saved there before, found it empty, or the host confirmed replacing it (`OverwriteRequired`,
@@ -369,8 +373,19 @@ field by field).
   tunable value of the map lives in `UI/MapConfig`, the one tuning file of the 2D map (framing,
   zoom levels, camera, sea, duchy shades, border weights, label sizes, map mode colours, the
   atlas look and the land palette).
-  * Layers inside the map container, bottom to top: `DetailFills`, `Fills`, `DragCatcher`,
-    `Canvas`, then the overlay (map modes, legend, zoom buttons).
+  * Layers inside the map container, bottom to top: `DetailFills`, `Fills`, `PaintedLand`,
+    `DragCatcher`, `Canvas`, then the overlay (map modes, legend, zoom buttons).
+  * Painted land (Houses and Terrain, past `BorderSwitch`): `UI/PaintedLand` places plain
+    ImageLabels in map units, moving and scaling with the canvas. The 8 far pictures are asked
+    for at start; close ones once the screen shows `Paint.CloseFrom` (2.2) pixels per map unit,
+    those within one picture of the screen, and they are let go beyond one and a half or when
+    hidden (each is about 4 MB of texture memory). A picture is shown only after
+    `ContentProvider` reports it loaded, so the flat land shows until then and wherever an id is
+    missing. Ids are a table by season (`Paint.Season`) and picture name.
+    `UI/PaintedBorders` finds the land borders once (`Polygon.borders`: where two duchies'
+    outlines run together, never the coast) and shows a dashed or a two-colour line for each
+    stretch from who holds its sides, made when first on screen. Offsets of Path2D points are
+    whole pixels, so the two colours are rounded apart, not cut to zero.
   * Fills: Roblox GUI has no polygon fill, so `ViewportFrame`s look straight down at flat
     triangles (`UI/FlatTriangles`: two WedgeParts per triangle, full ambient light, so colours
     are exact), one model per sub-territory and special feature, named by its id. Outlines are
@@ -386,7 +401,8 @@ field by field).
     its camera moves, so a camera following the view left the colours trailing behind the borders
     by up to a few hundred pixels while zooming. Panning and zooming now move and stretch the
     frames exactly as the Canvas moves. Tiles also keep each view under Roblox's 1024-pixel
-    render limit up to about zoom 3.8; tiles off the screen are hidden. The cost is about half
+    render limit up to about zoom 3.8 (the painted maps go to 5, where the flat tiles would be
+    soft, but they show there only if a picture is missing); tiles off the screen are hidden. The cost is about half
     again as many WedgeParts, because triangles on a tile edge are drawn in both tiles.
   * Canvas: a map-sized frame moved and resized with the view. Its children are placed in scale
     units, so panning and zooming need no per-element work: borders and highlights (`Path2D`,
@@ -470,8 +486,9 @@ field by field).
   them from Workspace to `ReplicatedStorage.Scenes` at start; `UI/SceneViewer`, opened from the
   province panel, copies one into the player's own Workspace with snow under and over it, takes
   the screens out of the way and orbits the camera. Nothing is replicated back.
-* `tools/mapgen/generate_map.py` regenerates the outline block of `MapData` from the reference
-  map; `tools/mapgen/build_sigils.py` regenerates `SigilArt` from `tools/mapgen/sigils/*.py`.
+* `tools/mapgen/generate_map.py` traced the first outline block of `MapData` from the reference
+  map; the outlines have since been redrawn to match the painted land, so do not run it again.
+  `tools/mapgen/build_sigils.py` regenerates `SigilArt` from `tools/mapgen/sigils/*.py`.
 
 ## 10. Diagnostics
 

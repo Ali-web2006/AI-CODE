@@ -426,6 +426,50 @@ return function(t)
 		expect.deepEqual(Polygon.sharedRuns(left, { { 30, 0, 40, 0, 40, 10 } }, 2), {})
 	end)
 
+	t.test("borders between neighbours: the land they share, never the sea, each once", function()
+		-- Two squares side by side; the second has a point of its own along the shared side.
+		local right = { 10, 0, 20, 0, 20, 10, 10, 10, 10, 5 }
+		local expected = { { a = "left", b = "right", path = { 10, 0, 10, 5, 10, 10 } } }
+		local left = { 0, 0, 10, 0, 10, 5, 10, 10, 0, 10 }
+		expect.deepEqual(Polygon.borders({ left = { left }, right = { right } }, { "left", "right" }, 0.5), expected)
+		-- A run that wraps past the first point stays one line.
+		local turned = { 10, 5, 10, 10, 0, 10, 0, 0, 10, 0 }
+		expect.deepEqual(Polygon.borders({ left = { turned }, right = { right } }, { "left", "right" }, 0.5), expected)
+		-- A short piece of coast that ends on the border stays coast: only its far end is close.
+		local stub = { 0, 0, 9.2, 0, 10, 0, 10, 10, 0, 10 }
+		local square = { 10, 0, 20, 0, 20, 10, 10, 10 }
+		expect.deepEqual(Polygon.borders({ left = { stub }, right = { square } }, { "left", "right" }, 0.5), { { a = "left", b = "right", path = { 10, 0, 10, 10 } } })
+
+		local outlines = {}
+		for _, id in Content.provinceIds do
+			local paths = {}
+			for _, piece in MapData.subTerritories do
+				if piece.provinceId == id then
+					for _, path in piece.paths do
+						table.insert(paths, path)
+					end
+				end
+			end
+			outlines[id] = Polygon.unionOutline(paths)
+		end
+		local neighbours, total = {}, 0
+		for _, border in Polygon.borders(outlines, Content.provinceIds, 0.5) do
+			neighbours[border.a], neighbours[border.b] = true, true
+			for i = 1, #border.path - 3, 2 do
+				total += math.sqrt((border.path[i + 2] - border.path[i]) ^ 2 + (border.path[i + 3] - border.path[i + 1]) ^ 2)
+			end
+		end
+		local islands = {}
+		for _, id in Content.provinceIds do
+			if not neighbours[id] then
+				table.insert(islands, id)
+			end
+		end
+		table.sort(islands)
+		expect.deepEqual(islands, { "dragonstone", "harlaw", "pyke", "the_arbor" })
+		expect.truthy(total > 8000 and total < 9000, `{total} map units of land border`)
+	end)
+
 	t.test("every barrier has a border line to draw", function()
 		local outlines = {}
 		for _, id in Content.provinceIds do

@@ -9,6 +9,7 @@ local Polygon = {}
 
 export type Path = { number }
 export type Bounds = { minX: number, minY: number, maxX: number, maxY: number }
+export type Border = { a: string, b: string, path: Path }
 
 -- Twice the signed area (positive when counter-clockwise in a y-up frame).
 function Polygon.signedArea2(path: Path): number
@@ -239,6 +240,96 @@ function Polygon.sharedRuns(path: Path, others: { Path }, near: number): { Path 
 		end
 	end
 	return runs
+end
+
+--[[
+	The borders between neighbouring outlines (closed loops by id): each stretch two of them share,
+	as an open polyline, reported once, from the side that comes first in `ids`. A segment is on a
+	border when its middle lies within `near` of another outline; what touches nothing is coast.
+]]
+function Polygon.borders(outlines: { [string]: { Path } }, ids: { string }, near: number): { Border }
+	-- Every segment, filed under the grid cells it passes, so each is compared only with its neighbours.
+	local cell = math.max(8, near * 4)
+	local grid: { [number]: { { number } } } = {}
+	local function at(column: number, row: number): number
+		return column * 100000 + row
+	end
+	for order, id in ids do
+		for _, loop in outlines[id] or ({} :: { Path }) do
+			local n = #loop // 2
+			for i = 1, n do
+				local j = i % n + 1
+				local ax, ay, bx, by = loop[2 * i - 1], loop[2 * i], loop[2 * j - 1], loop[2 * j]
+				local segment = { order, ax, ay, bx, by }
+				for column = (math.min(ax, bx) - near) // cell, (math.max(ax, bx) + near) // cell do
+					for row = (math.min(ay, by) - near) // cell, (math.max(ay, by) + near) // cell do
+						local key = at(column, row)
+						grid[key] = grid[key] or {}
+						table.insert(grid[key], segment)
+					end
+				end
+			end
+		end
+	end
+	local function across(order: number, x: number, y: number, wanted: number?): number
+		for _, segment in grid[at(x // cell, y // cell)] or {} do
+			if segment[1] ~= order and (wanted == nil or segment[1] == wanted) then
+				local ax, ay = segment[2], segment[3]
+				local dx, dy = segment[4] - ax, segment[5] - ay
+				local length = dx * dx + dy * dy
+				local share = if length > 0 then math.clamp(((x - ax) * dx + (y - ay) * dy) / length, 0, 1) else 0
+				if (x - ax - share * dx) ^ 2 + (y - ay - share * dy) ^ 2 <= near * near then
+					return segment[1]
+				end
+			end
+		end
+		return 0
+	end
+
+	local borders: { Border } = {}
+	for order, id in ids do
+		for _, loop in outlines[id] or ({} :: { Path }) do
+			local n = #loop // 2
+			local beyond: { number } = {} -- per segment, the outline across it (0: none)
+			for i = 1, n do
+				local j = i % n + 1
+				local ax, ay, bx, by = loop[2 * i - 1], loop[2 * i], loop[2 * j - 1], loop[2 * j]
+				local other = across(order, (ax + bx) / 2, (ay + by) / 2)
+				-- Both ends too, or the last piece of coast before a border would count as part of it.
+				if other > 0 and (across(order, ax, ay, other) == 0 or across(order, bx, by, other) == 0) then
+					other = 0
+				end
+				beyond[i] = other
+			end
+			local start = 1 -- where the neighbour changes, so that no stretch is cut at the seam
+			for i = 1, n do
+				if beyond[i] ~= beyond[(i - 2) % n + 1] then
+					start = i
+					break
+				end
+			end
+			local run: Path? = nil
+			local current = 0
+			for step = 0, n - 1 do
+				local i = (start + step - 1) % n + 1
+				local j = i % n + 1
+				if beyond[i] ~= current or not run then
+					current = beyond[i]
+					run = nil
+					if current > order then
+						local path = { loop[2 * i - 1], loop[2 * i] }
+						table.insert(borders, { a = id, b = ids[current], path = path })
+						run = path
+					end
+				end
+				if run then
+					table.insert(run, loop[2 * j - 1])
+					table.insert(run, loop[2 * j])
+				end
+			end
+		end
+	end
+	return borders
 end
 
 function Polygon.unionOutline(paths: { Path }): { Path }
