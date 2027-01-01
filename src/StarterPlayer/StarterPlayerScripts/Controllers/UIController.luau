@@ -53,6 +53,7 @@ local CampaignMenu = require(UIFolder.CampaignMenu)
 local CharacterPage = require(UIFolder.CharacterPage)
 local ChroniclePanel = require(UIFolder.ChroniclePanel)
 local DiplomacyPanel = require(UIFolder.DiplomacyPanel)
+local WarNotice = require(UIFolder.WarNotice)
 local LobbyScreen = require(UIFolder.LobbyScreen)
 local Notifications = require(UIFolder.Notifications)
 local ProvincePanel = require(UIFolder.ProvincePanel)
@@ -357,6 +358,7 @@ function UIController.start()
 	local armyPanel = ArmyPanel.mount(panelContent, ctx)
 	local diplomacyPanel, focusDiplomacy = DiplomacyPanel.mount(panelContent, ctx)
 	local chroniclePanel = ChroniclePanel.mount(panelContent, ctx)
+	local warNotice = WarNotice.mount(gameScreen, ctx)
 	local panels: { [UIContext.Tab]: UIContext.Panel } = {
 		map = provincePanel,
 		realm = realmPanel,
@@ -666,6 +668,9 @@ function UIController.start()
 			local text, tone = EventText.format(event, store:myHouseId())
 			if tone ~= "quiet" then
 				notifications.toast(text, tone)
+			end
+			if inGame then
+				warNotice(event)
 			end
 		end
 	end)

@@ -89,6 +89,9 @@ function War.applyDeclare(sim: SimContext, houseId: string, provinceId: string):
 		defenderHouseId = target,
 		provinceId = provinceId,
 	})
+	if sim.warDeclared then
+		sim.warDeclared(houseId, target)
+	end
 	return target
 end
 

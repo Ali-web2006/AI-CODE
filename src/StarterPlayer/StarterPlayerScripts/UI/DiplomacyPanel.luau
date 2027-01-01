@@ -60,6 +60,8 @@ local function bordersHouse(store: any, houseA: string, houseB: string): boolean
 	return false
 end
 
+DiplomacyPanel.baselineReason = baselineReason
+
 function DiplomacyPanel.mount(parent: Frame, ctx: UIContext.Context): (UIContext.Panel, (houseId: string) -> ())
 	local store = ctx.store
 	local root = UI.scroll({ Name = "DiplomacyPanel", Parent = parent, Visible = false })

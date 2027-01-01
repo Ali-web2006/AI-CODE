@@ -601,6 +601,65 @@ return function(t)
 		end
 	end)
 
+	-- A war declared on a player stops the game to tell them ---------------------------------------
+
+	local function hostWith(houses: { string })
+		local host, controls = fx.newHost({ config = fx.config({ ["AI.MaxEvaluationsPerMonth"] = 0, ["War.AI.MaxWars"] = 0 }) })
+		for userId, houseId in houses do
+			host:playerJoined(userId, `Player{userId}`)
+			expect.result(host:handleRequest(userId, Commands.SelectHouse, { houseId = houseId }), Codes.Ok)
+		end
+		expect.result(host:handleRequest(1, Commands.SetSpeed, { speed = 3 }), Codes.Ok)
+		expect.result(host:handleRequest(1, Commands.SetPaused, { paused = false }), Codes.Ok)
+		controls.advance(5)
+		return host, controls
+	end
+
+	local function wageOn(host, attacker: string, provinceId: string)
+		expect.result(host.sim:submit({ kind = "ai", houseId = attacker }, Commands.DeclareWar, { provinceId = provinceId }), Codes.Ok)
+	end
+
+	t.test("war declared on a lone player pauses the game", function()
+		local host = hostWith({ "stark" })
+		wageOn(host, "lannister", "barrowlands")
+		expect.truthy(host.sim.state.clock.paused)
+		expect.equal(host.sim.state.clock.speed, 3, "the speed is kept for when they resume")
+	end)
+
+	t.test("with other players connected, war slows the game to its slowest instead", function()
+		local host = hostWith({ "stark", "tyrell" })
+		wageOn(host, "lannister", "barrowlands")
+		expect.falsy(host.sim.state.clock.paused)
+		expect.equal(host.sim.state.clock.speed, 1)
+	end)
+
+	t.test("a war that is not on a player changes nothing", function()
+		local host = hostWith({ "stark" })
+		wageOn(host, "lannister", "riverrun")
+		expect.falsy(host.sim.state.clock.paused)
+		expect.equal(host.sim.state.clock.speed, 3)
+		wageOn(host, "stark", "golden_tooth")
+		expect.falsy(host.sim.state.clock.paused, "their own declaration")
+	end)
+
+	t.test("the clock stops on the very day of the declaration, however long the frame was", function()
+		-- Every ready computer house declares at the first month's end.
+		local host = fx.newHost({ config = fx.config({ ["AI.MaxEvaluationsPerMonth"] = 0, ["War.AI.ChancePerMonth"] = 100, ["War.AI.GraceMonths"] = 0, ["Clock.MaxDaysPerStep"] = 2000 }) })
+		host:playerJoined(1, "Alys")
+		expect.result(host:handleRequest(1, Commands.SelectHouse, { houseId = "martell" }), Codes.Ok)
+		expect.result(host:handleRequest(1, Commands.SetSpeed, { speed = 3 }), Codes.Ok)
+		expect.result(host:handleRequest(1, Commands.SetPaused, { paused = false }), Codes.Ok)
+		host:update(100)
+		expect.truthy(host.sim.state.clock.paused)
+		local date = host.sim.state.clock.date
+		expect.equal(date.day, 1, "the first of a month, when rulers decide")
+		local declared = false
+		for _, war in host.sim.state.wars do
+			declared = declared or war.defender == "martell"
+		end
+		expect.truthy(declared)
+	end)
+
 	-- Saves ----------------------------------------------------------------------------------------
 
 	local function roundTrip(record)

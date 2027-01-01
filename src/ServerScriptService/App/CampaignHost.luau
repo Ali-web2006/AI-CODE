@@ -22,6 +22,7 @@ local CalendarDate = require(ReplicatedStorage.Shared.Util.CalendarDate)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local GameTypes = require(ReplicatedStorage.Shared.Types.GameTypes)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 
 local SimulationFolder = script.Parent.Parent.Simulation
 local CampaignState = require(SimulationFolder.CampaignState)
@@ -227,7 +228,33 @@ function CampaignHost.installState(self: CampaignHost, state: GameTypes.Campaign
 			return sessions:isHumanControlled(houseId)
 		end,
 	})
+	local sim = self.sim
+	sim.warDeclared = function(_attacker: string, defender: string)
+		self:warOnPlayer(defender)
+	end
 	self.sim.journal:markResync()
+	self.flushRequested = true
+end
+
+-- War declared on a player's realm: a lone player gets the game paused, several get it slowed to
+-- its slowest, so nobody loses land before they have read why.
+function CampaignHost.warOnPlayer(self: CampaignHost, defender: string)
+	local players = self.sessions:list()
+	local targeted = false
+	for _, session in players do
+		if session.houseId and WarRules.realmOf(session.houseId) == defender then
+			targeted = true
+		end
+	end
+	if not targeted then
+		return
+	end
+	if #players == 1 then
+		self.sim:setPaused(true)
+	else
+		self.sim:setSpeed(1)
+	end
+	self.sim.interrupted = true
 	self.flushRequested = true
 end
 

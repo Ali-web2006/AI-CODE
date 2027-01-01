@@ -2903,6 +2903,23 @@ local function warChecks()
 		pump()
 	end
 
+	-- A war declared on us is put in front of us: who, why and what they want.
+	host.sim:setSpeed(3)
+	host.sim:setPaused(false)
+	pump()
+	host.sim:submit({ kind = "ai", houseId = "lannister" }, Protocol.Commands.DeclareWar, { provinceId = "barrowlands" })
+	pump()
+	check(findByText("House Lannister declares war on you", "TextLabel") ~= nil, "a declaration of war is put in front of the player")
+	check(findContaining("Eddard Stark condemned the Kingslayer") ~= nil and findContaining("They want The Barrowlands") ~= nil, "with why and what they want")
+	local expected = if #host.sessions:list() == 1 then "The game is paused." else "The game has slowed to its slowest speed."
+	check(findByText(expected, "TextLabel") ~= nil, `and what became of the clock ({expected})`)
+	click(findByText("Close", "TextButton"))
+	check(findByText("House Lannister declares war on you", "TextLabel") == nil, "Close puts it away")
+	state().wars = {}
+	host.sim.journal:markWar()
+	host.sim:setPaused(true)
+	pump()
+
 	click(findByText("Diplomacy", "TextButton"))
 	click(guiRoot():FindFirstChild("Province_riverrun", true))
 	local friend = findByText("Declare war for Riverrun", "TextButton")

@@ -25,6 +25,8 @@ export type SimContext = {
 	diagnostics: Diagnostics.Diagnostics,
 	-- True when a connected player governs the house; the AI leaves such houses alone.
 	isHumanControlled: (houseId: string) -> boolean,
+	-- Told of each declaration of war (realm heads), so the host can stop the clock for a player.
+	warDeclared: ((attacker: string, defender: string) -> ())?,
 }
 
 local SimContext = {}

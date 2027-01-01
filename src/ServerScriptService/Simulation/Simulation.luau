@@ -57,6 +57,9 @@ type SimulationData = {
 	dailySystems: { System },
 	monthlySystems: { System },
 	monthsProcessed: number,
+	warDeclared: ((attacker: string, defender: string) -> ())?,
+	-- Set to stop update() after the day being simulated.
+	interrupted: boolean,
 }
 
 export type Simulation = typeof(setmetatable({} :: SimulationData, Simulation))
@@ -85,6 +88,8 @@ function Simulation.new(options: Options): Simulation
 			{ name = "WarAI", run = WarAI.processMonth },
 		},
 		monthsProcessed = 0,
+		interrupted = false,
+		warDeclared = nil :: ((attacker: string, defender: string) -> ())?,
 	}, Simulation)
 	return self
 end
@@ -138,8 +143,12 @@ end
 function Simulation.update(self: Simulation, elapsedSeconds: number): number
 	local clock = self.state.clock
 	local days = self.clock:consume(elapsedSeconds, clock.speed, clock.paused)
-	for _ = 1, days do
+	self.interrupted = false
+	for day = 1, days do
 		self:advanceDay()
+		if self.interrupted then
+			return day
+		end
 	end
 	return days
 end
