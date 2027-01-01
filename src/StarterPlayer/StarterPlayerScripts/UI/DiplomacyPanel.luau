@@ -16,6 +16,7 @@ local Content = require(ReplicatedStorage.Shared.Data.Content)
 local DiplomacyRules = require(ReplicatedStorage.Shared.Rules.DiplomacyRules)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local Format = require(script.Parent.Format)
 local Theme = require(script.Parent.Theme)
 local Tooltip = require(script.Parent.Tooltip)
@@ -78,6 +79,89 @@ function DiplomacyPanel.mount(parent: Frame, ctx: UIContext.Context): (UIContext
 	end
 
 	local render: () -> ()
+	-- The terms awaiting their second click: "demand:lannister" or "yield:lannister".
+	local confirmTerms: string? = nil
+
+	local function warWith(myHouseId: string, houseId: string): { [string]: any }?
+		local wars = store.campaign.wars
+		if not wars or WarRules.realmOf(myHouseId) == WarRules.realmOf(houseId) then
+			return nil
+		end
+		return wars[WarRules.key(myHouseId, houseId)]
+	end
+
+	-- The war with a house: who wants what, how it goes, and the ways to end it.
+	local function renderWar(myHouseId: string, targetId: string, war: { [string]: any }, card: Frame)
+		local realm = WarRules.realmOf(myHouseId)
+		local attacking = war.attacker == realm
+		local goal = Content.provinces[war.goalProvinceId].name
+		local score = WarRules.score(store.campaign :: any, war :: any, realm)
+		local needed = GameConfig.War.DemandScore
+		local box = UI.create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 8, Parent = card })
+		UI.list(box, "vertical", 5)
+		UI.label({
+			text = `At war: {Content.houses[war.attacker].name} claim {goal}.`,
+			wrap = true,
+			font = Fonts.BodyBold,
+			color = Colors.Burgundy,
+			order = 1,
+			parent = box,
+		})
+		UI.label({ text = `War score {Format.signed(score, 0)} (terms can be dictated at {needed}).`, wrap = true, order = 2, parent = box })
+
+		if WarRules.realmOf(targetId) ~= targetId or realm ~= myHouseId then
+			local leader = Content.houses[if realm ~= myHouseId then realm else WarRules.realmOf(targetId)].name
+			UI.label({ text = `Only {leader} can make peace in this war.`, wrap = true, size = Theme.TextSize.Small, order = 3, parent = box })
+			return
+		end
+
+		local key = `peace:{targetId}`
+		local function send(terms: string)
+			confirmTerms = nil
+			ctx.run(Protocol.Commands.OfferPeace, { targetHouseId = targetId, terms = terms }, key, function()
+				render()
+			end)
+		end
+		local function button(text: string, variant: any, order: number, reason: string?, activated: () -> ())
+			local made = UI.button({ text = text, variant = variant, size = UDim2.new(1, 0, 0, 32), order = order, parent = box, onActivated = activated })
+			if reason then
+				UI.setEnabled(made, false, reason)
+			elseif ctx.isBusy(key) then
+				UI.setEnabled(made, false, "Waiting for the server...")
+			end
+		end
+
+		local offered = war.offers and war.offers[targetId] == "white"
+		button(if offered then "Accept white peace" else "Offer white peace", "secondary", 4, nil, function()
+			send("white")
+		end)
+		-- Dictating and giving in cannot be undone: each asks twice.
+		local demand = if attacking then `Demand {goal}` else "Demand reparations"
+		for index, choice in {
+			{ terms = "demand", text = demand, variant = "primary", reason = if score < needed then `You need a war score of {needed}.` else nil },
+			{ terms = "yield", text = "Give in", variant = "danger", reason = nil :: string? },
+		} do
+			local mark = `{choice.terms}:{targetId}`
+			if confirmTerms == mark then
+				local cost = if choice.terms == "demand"
+					then (if attacking then `{goal} becomes yours.` else "They pay you half their treasury.")
+					else (if attacking then "You pay them half your treasury." else `{goal} becomes theirs.`)
+				UI.label({ text = cost, wrap = true, size = Theme.TextSize.Small, order = 5 + index * 3, parent = box })
+				button("Confirm", choice.variant, 6 + index * 3, choice.reason, function()
+					send(choice.terms)
+				end)
+				button("Not yet", "ghost", 7 + index * 3, nil, function()
+					confirmTerms = nil
+					render()
+				end)
+			else
+				button(choice.text, choice.variant, 5 + index * 3, choice.reason, function()
+					confirmTerms = mark
+					render()
+				end)
+			end
+		end
+	end
 
 	local function renderDetail(myHouseId: string, targetId: string, order: number)
 		local target = Content.houses[targetId]
@@ -132,6 +216,16 @@ function DiplomacyPanel.mount(parent: Frame, ctx: UIContext.Context): (UIContext
 		UI.statRow("Monthly net income", Format.signed(targetView.budget.net), 3, stats)
 		UI.statRow("Treasury", Format.gold(targetView.treasury), 4, stats)
 		UI.statRow("Borders your realm", if bordersHouse(store, myHouseId, targetId) then "Yes" else "No", 5, stats)
+
+		local war = warWith(myHouseId, targetId)
+		if war then
+			renderWar(myHouseId, targetId, war, card)
+			return
+		end
+		local truce = store.campaign.truces and store.campaign.truces[WarRules.key(myHouseId, targetId)]
+		if truce and truce > (clock.dayNumber or 0) then
+			UI.label({ text = `Truce for another {truce - (clock.dayNumber or 0)} days.`, order = 8, parent = card })
+		end
 
 		-- Improve Relations action
 		local settings = Diplomacy.ImproveRelations
@@ -230,7 +324,8 @@ function DiplomacyPanel.mount(parent: Frame, ctx: UIContext.Context): (UIContext
 			name.Position = UDim2.fromOffset(40, 0)
 			name.Size = UDim2.new(1, -110, 0, 18)
 			local tier = DiplomacyRules.tierFor(score, Diplomacy)
-			local value = UI.label({ text = `{score} {tier.label}`, font = Fonts.BodyBold, size = Theme.TextSize.Small, align = Enum.TextXAlignment.Right, color = Theme.mix(Theme.relationColor(score), Colors.Ink, 0.35), parent = row })
+			local fighting = warWith(myHouseId, houseId) ~= nil
+			local value = UI.label({ text = if fighting then "At war" else `{score} {tier.label}`, font = Fonts.BodyBold, size = Theme.TextSize.Small, align = Enum.TextXAlignment.Right, color = Theme.mix(Theme.relationColor(score), Colors.Ink, 0.35), parent = row })
 			value.Position = UDim2.new(1, -110, 0, 0)
 			value.Size = UDim2.fromOffset(110, 18)
 			local barHolder = UI.create("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(40, 24), Size = UDim2.new(1, -40, 0, 10), Parent = row })
@@ -266,7 +361,8 @@ function DiplomacyPanel.mount(parent: Frame, ctx: UIContext.Context): (UIContext
 			end
 			local clock = store.campaign.clock
 			local monthIndex = if clock then CalendarDate.monthIndex(clock.date) else -1
-			if changes.full or changes.session or next(changes.relations) ~= nil or next(changes.houses) ~= nil or monthIndex ~= lastMonth then
+			if changes.full or changes.session or changes.war or next(changes.relations) ~= nil or next(changes.provinces) ~= nil
+				or next(changes.houses) ~= nil or monthIndex ~= lastMonth then
 				lastMonth = monthIndex
 				render()
 			end

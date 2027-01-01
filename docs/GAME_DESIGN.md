@@ -148,7 +148,7 @@ Each house plays differently:
 Every province musters **levies**, the men who can be raised into armies, and keeps a
 **garrison**, the men who hold its walls and never march. Ships come from coasts, islands and
 ports. Armies are raised from levies, march over the province graph and cost gold every month.
-There are no battles, sieges or wars yet, and the AI does not raise armies yet.
+Armies fight in war (see War below).
 
 ### Levies, garrisons and ships
 
@@ -338,6 +338,53 @@ Ships needed    = ceil(men / 100)
   count, and 5 morale; the first time, the house is alerted. An army reduced below 50 men
   deserts entirely.
 
+## War (`Shared/Rules/WarRules.luau` and `BattleRules.luau`, constants in `GameConfig.War`)
+
+**Who fights.** War is between realms: a great house and its vassals (Frey follows Tully, Bolton
+follows Stark). Only the realm's head declares war or makes peace.
+
+**Declaring.** War is declared for one province of the other realm, from its province panel. It is
+refused against a house on good terms (relations 10 or better), during a truce, and for a house's
+last holding (a house is never wiped out). Relations drop to −100 and do not drift back while the
+war lasts; no envoys pass.
+
+**Battles.** Enemy armies standing in the same province fight. A marching army stops to fight, and
+neither side may march, split, merge into another or disband while engaged. Each day:
+
+* A side deals `men × attack`, raised by the unit's terrain and region gifts, its class counters
+  against the enemy's mix (spears against horse, horse against archers) and its commander
+  (2% per point of martial from 10; leaderless ×0.9), lowered by poor morale or short supply.
+* The other side loses `damage ÷ its average defence × 3%` men. The defender (whoever holds the
+  ground) is tougher in forest (×1.2), hills (×1.25), marsh (×1.4) and mountains (×1.5).
+* Morale falls by `3 + 200 × share of men lost`.
+
+At morale 20 an army breaks: it loses 5% more and flees to a neighbouring province without enemies,
+overland if it can, by sea if the fleet can carry it. With nowhere to go it is destroyed. A
+commander may die with a broken (5%) or destroyed (25%) army; rulers cannot, until heirs can
+succeed them. A typical battle lasts about a week.
+
+**Sieges.** An army in an enemy province with no defending army besieges it. It must outnumber the
+garrison. With four times the garrison a castle or port takes 60 days, a city 90, a fortress 150;
+more men (to three times that rate) and siege engines (to double) speed it. A relieving battle
+pauses the siege; marching away lifts it. The fall costs the besieger half the garrison's number.
+A besieged province raises no men and refills nothing. An occupied province pays its owner nothing;
+its owner's army retakes it in 5 days.
+
+**War score** (−100 to 100): the goal occupied +60, each other enemy province occupied +10, each of
+your own occupied −20, each battle won ±15 (battles together count at most ±40).
+
+**Peace.**
+* *White peace:* occupations end, nothing changes hands. A computer house accepts when it is not
+  winning, or after a year of war unless it can dictate terms. A player must offer it back.
+* *Demand* (war score 50): the attacker takes the goal province; the defender takes reparations,
+  half the attacker's treasury.
+* *Give in:* the same, against yourself, at any time.
+
+Every peace brings a truce of two years.
+
+**Computer houses at war** raise the levies they can pay for a year, join their armies, march to
+threatened land or (as attacker) the goal, seek peace, and afterwards march home and disband.
+
 ## AI rulers (`GameConfig.AI`)
 
 * AI houses are evaluated monthly. Each house's personality is a base value plus its ruler's
@@ -350,14 +397,14 @@ Ships needed    = ceil(men / 100)
 * **Envoys:** the AI courts houses below +25 relations, preferring neighbours and worse
   relations. It never courts blood feuds, meaning baselines below −50 (Martell–Lannister,
   Greyjoy–Baratheon).
-* The AI does not raise armies yet. Military AI arrives with war.
+* At war, computer houses raise armies and fight (see War below). They do not declare wars yet.
 * All randomness comes from the campaign's seeded RNG.
 
 Balance over a 30-year all-AI run (`tests/balance_report.luau`):
 * Every treasury stays positive.
 * AI houses develop actively for the first decade and make about 170 developments.
 * Relations move but stay plausible.
-* Late-game gold accumulates because the AI does not yet raise armies and there are no buildings.
+* Late-game gold accumulates because the AI declares no wars yet and there are no buildings.
   Army upkeep, wars and buildings are the intended gold sinks.
 
 ## Characters (Phase 1 scope)

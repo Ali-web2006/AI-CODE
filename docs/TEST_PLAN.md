@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 195 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 223 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -322,6 +322,22 @@ Use a fresh campaign as House Stark (the numbers below assume Winterfell was not
    land belongs to Duskendale; Dragonstone is only the island.
 4. Lead Stark, raise an army at Winterfell and right-click Moat Cailin. **Expected:** it marches;
    right-clicking any land on the map gives a route or says why not.
+
+### 3.11d War (milestone M4)
+1. Start a new game and lead Stark. Click Riverrun. **Expected:** "Declare war for Riverrun" is
+   greyed (a friend).
+2. Click the Golden Tooth, "Declare war for The Golden Tooth", then "Confirm war". **Expected:**
+   "At war with House Lannister", a line in the chronicle.
+3. Call all levies at Winterfell and march the army to the Golden Tooth. Resume at >>>.
+   **Expected:** Lannister raises armies of its own; where they meet, a red "Battle" label on the
+   map for several days, and the beaten army retreats.
+4. With your army at the Golden Tooth and no enemy there. **Expected:** "Siege N%" on the map,
+   rising; the army panel says "Besieging The Golden Tooth".
+5. When it falls. **Expected:** the province takes your colour and an outline. In Diplomacy the
+   war score is shown; at 50, "Demand The Golden Tooth" works and the province becomes yours.
+6. Save, leave and continue in the middle of a war. **Expected:** war, armies, siege and score as
+   they were.
+7. Judge the pace: do battles, sieges and wars feel too fast or too slow?
 
 ### 3.12 Mobile layout
 1. Use the Device emulator (for example an iPhone landscape profile). **Expected:**

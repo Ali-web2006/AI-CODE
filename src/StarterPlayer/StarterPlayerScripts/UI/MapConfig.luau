@@ -146,6 +146,15 @@ MapConfig.DuchyShades = { 0, 0.16, -0.13, 0.08, -0.2, 0.24, -0.07 }
 -- Borders (Path2D strokes: constant on-screen width at every zoom, always opaque)
 MapConfig.DuchyBorder = { color = Color3.fromRGB(62, 49, 38), thickness = 1 } :: Stroke
 MapConfig.FeatureBorder = { color = Color3.fromRGB(62, 49, 38), thickness = 1 } :: Stroke
+-- War on the map: how much of the occupier's colour an occupied province takes, its outline, and
+-- the battle and siege labels.
+MapConfig.OccupiedBlend = 0.55
+MapConfig.OccupiedThickness = 3
+MapConfig.WarMarker = {
+	battle = Color3.fromRGB(146, 38, 30),
+	siege = Color3.fromRGB(74, 52, 30),
+	text = Color3.fromRGB(250, 240, 214),
+}
 -- A border no army can cross (MapData.barriers): mountains.
 MapConfig.Barrier = { color = Color3.fromRGB(74, 44, 26), thickness = 3.5 } :: Stroke
 MapConfig.RegionBorder = { color = Color3.fromRGB(36, 27, 20), thickness = 2 } :: Stroke

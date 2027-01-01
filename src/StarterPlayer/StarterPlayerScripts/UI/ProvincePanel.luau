@@ -19,6 +19,7 @@ local EconomyRules = require(ReplicatedStorage.Shared.Rules.EconomyRules)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
 local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local ArmyInfo = require(script.Parent.ArmyInfo)
 local Format = require(script.Parent.Format)
@@ -262,6 +263,92 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 		end
 	end
 
+	-- The declaration awaiting its second click: the province it is for.
+	local confirmWar: string? = nil
+	local renderAgain: () -> ()
+
+	-- What war is doing here, and declaring it or ending it (LayoutOrder 8, after the actions).
+	local function renderWar(provinceId: string, view: { [string]: any }, myHouseId: string?)
+		local campaign = store.campaign
+		local wars = campaign.wars
+		if not wars then
+			return
+		end
+		local box = UI.create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 8, Parent = content })
+		UI.list(box, "vertical", 4)
+		local function line(text: string, order: number)
+			UI.label({ text = text, wrap = true, font = Fonts.BodySemibold, color = Colors.Burgundy, order = order, parent = box })
+		end
+		local battle = (campaign.battles or {})[provinceId]
+		if battle then
+			line(`Battle: {Content.houses[battle.attacker].name} against {Content.houses[battle.defender].name}.`, 1)
+		end
+		local siege = (campaign.sieges or {})[provinceId]
+		if siege then
+			line(`Under siege by {Content.houses[siege.realmId].name}: {siege.progress // 10}%.`, 2)
+		end
+
+		if not myHouseId then
+			return
+		end
+		local realm = WarRules.realmOf(myHouseId)
+		local target = WarRules.realmOf(view.ownerHouseId)
+		if realm == target then
+			return
+		end
+		local war = wars[WarRules.key(realm, target)]
+		if war then
+			local score = WarRules.score(campaign :: any, war, realm)
+			line(`At war with {Content.houses[target].name} · war score {Format.signed(score, 0)}`, 3)
+			UI.button({ text = "Peace terms", variant = "secondary", size = UDim2.new(1, 0, 0, 34), order = 4, parent = box, onActivated = function()
+				ctx.focusHouse(target)
+			end })
+			return
+		end
+		if realm ~= myHouseId then
+			return -- a vassal follows its liege into war
+		end
+		local key = `war:{provinceId}`
+		local confirming = confirmWar == provinceId
+		local name = Content.provinces[provinceId].name
+		local button = UI.button({
+			text = if confirming then "Confirm war" else `Declare war for {name}`,
+			variant = "danger",
+			size = UDim2.new(1, 0, 0, 34),
+			order = 5,
+			parent = box,
+			onActivated = function()
+				if confirmWar == provinceId then
+					confirmWar = nil
+					ctx.run(Protocol.Commands.DeclareWar, { provinceId = provinceId }, key)
+				else
+					confirmWar = provinceId
+				end
+				renderAgain()
+			end,
+		})
+		if confirming then
+			line(`War on {Content.houses[target].name} for {name}. Their vassals and yours will fight.`, 6)
+			UI.button({ text = "Keep the peace", variant = "ghost", size = UDim2.new(1, 0, 0, 30), order = 7, parent = box, onActivated = function()
+				confirmWar = nil
+				renderAgain()
+			end })
+		end
+		local relation = store:relation(myHouseId, target)
+		local code, reason = WarRules.declareBlock(myHouseId, provinceId, {
+			provinces = campaign.provinces,
+			wars = wars,
+			truces = campaign.truces or {},
+			relation = if relation then relation.score else 0,
+			today = ArmyInfo.today(store) or 0,
+		}, GameConfig)
+		if code then
+			UI.setEnabled(button, false, reason)
+		elseif ctx.isBusy(key) then
+			UI.setEnabled(button, false, "Waiting for the server...")
+		end
+	end
+
 	local function render()
 		clear()
 		local myHouseIdNow = store:myHouseId()
@@ -413,6 +500,8 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 			Tooltip.setText(diplomacyButton, "Only a province's owner may develop it. You can court its owner instead.")
 		end
 
+		renderWar(provinceId, view, myHouseId)
+
 		-- Military (LayoutOrders 9-12)
 		renderMilitary(provinceId, view, myHouseId)
 
@@ -461,6 +550,8 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 		end
 	end
 
+	renderAgain = render
+
 	local panel: UIContext.Panel = {
 		update = function(changes)
 			if not visible then
@@ -470,6 +561,8 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 			local myHouseId = store:myHouseId()
 			local relevant = changes.full
 				or changes.session
+				or changes.war
+				or next(changes.relations) ~= nil
 				or (provinceId ~= nil and changes.provinces[provinceId] == true)
 				or (myHouseId ~= nil and changes.houses[myHouseId] == true and houseKey(store:house(myHouseId)) ~= renderedHouseKey)
 			-- An army that arrives, passes halfway as the days go by, leaves or changes.

@@ -2864,6 +2864,104 @@ local function homeScreenChecks()
 end
 homeScreenChecks()
 
+-- War (milestone M4) on the screens ---------------------------------------------------------------
+local function warChecks()
+	clock.now += 30
+	click(lobby:FindFirstChild("Crest_stark", true))
+	click(findByText("Lead this house", "TextButton"))
+	check(store:myHouseId() == "stark", "a new game, led as House Stark")
+	local map = guiRoot().Root.Game:FindFirstChild("Map", true)
+	local MapData = requirePath("ReplicatedStorage.Shared.Data.World.MapData")
+	local Content = requirePath("ReplicatedStorage.Shared.Data.Content")
+	local state = function()
+		return host.sim.state
+	end
+	local function enabled(button): boolean
+		return button ~= nil and button:GetAttribute("Enabled") ~= false
+	end
+	local function colourOf(provinceId: string)
+		for _, piece in MapData.subTerritories do
+			if piece.provinceId == provinceId then
+				return map:FindFirstChild("Fills"):FindFirstChild(piece.id, true):FindFirstChildOfClass("WedgePart").Color
+			end
+		end
+		return nil
+	end
+	local function passDays(count: number)
+		for _ = 1, count do
+			host.sim:advanceDay()
+		end
+		pump()
+	end
+	local function place(id: string, houseId: string, provinceId: string, units)
+		state().armies[id] = {
+			id = id, houseId = houseId, originId = provinceId, locationId = provinceId, units = units,
+			morale = 70, supply = 100, route = {}, gather = false, starving = false,
+		}
+		state().nextArmySerial = math.max(state().nextArmySerial, tonumber(string.match(id, "%d+$")) + 1)
+		host.sim.journal:markArmy(id)
+		pump()
+	end
+
+	click(findByText("Diplomacy", "TextButton"))
+	click(guiRoot():FindFirstChild("Province_riverrun", true))
+	local friend = findByText("Declare war for Riverrun", "TextButton")
+	check(friend ~= nil and not enabled(friend), "no war can be declared on a friend's province")
+	click(guiRoot():FindFirstChild("Province_golden_tooth", true))
+	local declare = findByText("Declare war for The Golden Tooth", "TextButton")
+	check(enabled(declare), "a rival's province offers a declaration of war")
+	click(declare)
+	check(next(state().wars) == nil, "which asks to be confirmed")
+	click(findByText("Confirm war", "TextButton"))
+	check(state().wars["lannister|stark"] ~= nil, "and then the houses are at war")
+	check(findContaining("At war with House Lannister") ~= nil, "the province says so")
+	check(findContaining("War: your house against House Lannister") ~= nil, "and the chronicle records it")
+
+	click(findByText("Peace terms", "TextButton"))
+	local demand = findContaining("Demand The Golden Tooth")
+	check(findContaining("War score") ~= nil and findByText("Offer white peace", "TextButton") ~= nil and findByText("Give in", "TextButton") ~= nil,
+		"Diplomacy shows the war score and the ways to end it")
+	check(demand ~= nil and not enabled(demand), "terms cannot be dictated before you are winning")
+
+	place("army_90", "stark", "golden_tooth", { levy_spearmen = 20000 })
+	place("army_91", "lannister", "golden_tooth", { levy_spearmen = 3000 })
+	passDays(1)
+	local marker = map:FindFirstChild("Battle_golden_tooth", true)
+	check(marker ~= nil, "a battle is marked on the map")
+	click(findByText("Military", "TextButton"))
+	click(map:FindFirstChild("Army_army_90", true))
+	check(findContaining("In battle at The Golden Tooth") ~= nil, "the army panel says it is fighting")
+	local move = findByText("Move…", "TextButton")
+	check(move ~= nil and not enabled(move), "and offers no march out of it")
+	passDays(12)
+	check(map:FindFirstChild("Battle_golden_tooth", true) == nil, "the marker goes when the battle ends")
+
+	local siege = map:FindFirstChild("Siege_golden_tooth", true)
+	check(siege ~= nil and string.find(siege.Text, "%%") ~= nil, "then the siege is marked with its progress")
+	local before = colourOf("golden_tooth")
+	state().provinces.golden_tooth.occupierHouseId = "stark"
+	state().provinces.golden_tooth.garrisonTroops = 0
+	state().sieges.golden_tooth = nil
+	host.sim.journal:markProvince("golden_tooth")
+	host.sim.journal:markWar()
+	pump()
+	check(colourOf("golden_tooth") ~= before, "occupied land shows it on the map")
+	local conquests = map:FindFirstChild("Conquests", true)
+	check(conquests ~= nil and #conquests:GetChildren() > 0, "with the occupier's outline")
+
+	click(findByText("Diplomacy", "TextButton"))
+	demand = findContaining("Demand The Golden Tooth")
+	check(enabled(demand), "holding the goal, terms can be dictated")
+	click(demand)
+	click(findByText("Confirm", "TextButton"))
+	check(next(state().wars) == nil and state().provinces.golden_tooth.ownerHouseId == "stark", "and the province changes hands")
+	local c, stark = colourOf("golden_tooth"), Content.houses.stark.mapColor
+	check(math.abs(c.R * 255 - stark[1]) < 1 and math.abs(c.G * 255 - stark[2]) < 1, "it takes its new lord's colour")
+	check(#map:FindFirstChild("Conquests", true):GetChildren() > 0, "and keeps a realm border of its own")
+	check(findByText("Offer white peace", "TextButton") == nil, "the war is gone from Diplomacy")
+end
+warChecks()
+
 -- Wrap up -----------------------------------------------------------------------------------------
 task.wait(0) -- let spawned threads settle
 for _, line in serverLog do

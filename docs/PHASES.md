@@ -49,13 +49,10 @@ to be run by a human.**
 | Military tab (your forces, the army list, the selected army: commander, troops, composition, morale, supply, orders), military section of the province panel, troops in the top bar, Military map mode | Done | `ArmyPanel`, `ArmyInfo`, `ProvincePanel`, `TopBar`, `MapController` | UI smoke test; Studio §3.10–3.11 |
 
 Known limitations (by design, deferred to later phases):
-* Armies exist, but there are no battles, sieges, wars or occupation, and the AI does not raise
-  armies. Armies of different houses can stand in the same province. `occupierHouseId` and its
-  economic effect exist for Phase 2.
-* Unit counters, siege damage and the terrain, region and situation multipliers are data for the
-  battles of Phase 2 and the raids of Phase 3; today they only show in tooltips.
+* Armies of houses at peace can stand in the same province.
+* The situation multipliers (raids, landings, river defence) are data for the raids of Phase 3.
 * An army cannot detach units by type; Split halves every unit.
-* Gold accumulates in long all-AI campaigns because the AI does not raise armies and there are no
+* Gold accumulates in long all-AI campaigns because the AI declares no wars and there are no
   buildings to spend it on (Phases 4 and 5).
 * Debt stops new levies and makes unpaid armies desert (M2); loans and other consequences are
   Phase 5.
@@ -103,14 +100,16 @@ Known limitations of Part A (by design):
 
 ## Phase 2 — Battles and sieges
 
-Depends on: Phase 1 armies.
+**Status: built and verified headlessly (roadmap milestone M4). The Studio checklist in
+TEST_PLAN.md §3.11d is still to be run.** Rules: GAME_DESIGN.md §War. Not built: walls as their
+own damage, besieged garrisons starving, and armies that cross each other on the road do not fight.
 
 * Battles when hostile armies meet: composition and the class counters, commanders, morale,
   terrain and region multipliers, casualties and retreat.
 * Sieges of holdings: garrisons and walls, siege engines against walls, starvation of the
   besieged; occupation through `occupierHouseId`.
 * Wars to give them a cause: declarations, war goals, war score and peace terms.
-* Schema migration 2 → 3.
+* Schema migration 3 → 4.
 
 ## Phase 3 — Ironborn raiding, sea zones and fleets
 

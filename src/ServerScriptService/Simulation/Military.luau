@@ -106,15 +106,7 @@ end
 
 -- Standing (not on a leg) in a province where an army of an enemy realm stands too.
 function Military.engaged(sim: SimContext, army: ArmyState): boolean
-	if army.legStartDay ~= nil then
-		return false
-	end
-	for _, other in sim.state.armies do
-		if other.locationId == army.locationId and other.legStartDay == nil and WarRules.atWar(sim.state.wars, army.houseId, other.houseId) then
-			return true
-		end
-	end
-	return false
+	return WarRules.engaged(sim.state.armies, sim.state.wars, army)
 end
 
 -- Ships --------------------------------------------------------------------------------------

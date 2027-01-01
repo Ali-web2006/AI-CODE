@@ -19,7 +19,7 @@ src/
 │   │   ├── Bookmarks/                Scenarios: start date, rulers, ownership, relations, characters
 │   │   └── Content.luau              Single entry point: indexed, frozen content
 │   ├── Rules/                        Pure formulas (economy, diplomacy, traits, character facts,
-│   │                                 military pools and armies, movement routes)
+│   │                                 military pools and armies, movement routes, war, battles)
 │   ├── Net/Protocol.luau             Remote names, command names, result codes
 │   ├── Text/EventText.luau           Player-facing narrative text for events
 │   └── Util/                         CalendarDate, DeterministicRng, Signal, TableUtil
@@ -48,8 +48,9 @@ Dependency rules (enforced by structure, checked in review):
 
 The suggested service list in the brief (`HouseService`, `ProvinceService`, …) was deliberately
 not created as empty modules. Their responsibilities live in focused domain modules (`Economy`,
-`Diplomacy`, `Military`, `CampaignState`, `AIDirector`), and Roblox-specific concerns live in three
-adapters.
+`Diplomacy`, `Military`, `War`, `CampaignState`, `AIDirector`, `WarAI`), and Roblox-specific
+concerns live in three adapters. Each day the armies move (`Military`), then meet (`War`: battles
+and sieges), then computer houses at war give their orders (`WarAI`).
 
 ## 2. The authoritative flow
 
@@ -188,6 +189,8 @@ The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and th
 | `SplitArmy` | `{ armyId }` | leads the army's house; idle; each half at least 100 men; army limit |
 | `MergeArmies` | `{ armyId, intoArmyId }` | leads both armies' house; both idle in the same province |
 | `DisbandArmy` | `{ armyId }` | leads the army's house |
+| `DeclareWar` | `{ provinceId }` (the war goal) | leads a realm head; not at war or under truce with the owner's realm, not on good terms, not the owner's last holding |
+| `OfferPeace` | `{ targetHouseId, terms }` (`white`, `demand`, `yield`) | leads a realm head at war with the target realm; `demand` needs war score 50 |
 | `GetSaveInfo` | none | connected; 3 s cooldown |
 | `SaveCampaign`, `LoadCampaign` | none | host; 10 s cooldown |
 | `LeaveHouse` | none | leads a house; returns that player to the lobby and the AI governs the house |
@@ -244,10 +247,10 @@ Phase 1 persists one campaign slot per host player (`host_<userId>`):
 * In development (Studio), saves go to the DataStore `IronThrone_DEV_Campaigns_v1`.
 * In production, they go to `IronThrone_Campaigns_v1`.
 
-Save record (schema version 3, `CampaignSerializer`):
+Save record (schema version 4, `CampaignSerializer`):
 
 ```
-{ format = "IronThroneCampaign", schemaVersion = 3, savedAt, revision, writerSessionId,
+{ format = "IronThroneCampaign", schemaVersion = 4, savedAt, revision, writerSessionId,
   summary = { campaignId, bookmarkId, date, hostHouseId },
   campaign = { campaignId, bookmarkId, seed, rngState, nextArmySerial,
                clock = { date, speed, lastProcessedMonthIndex },
@@ -258,7 +261,10 @@ Save record (schema version 3, `CampaignSerializer`):
                characters = { [id] = { full character record } },
                relations = { [key] = { score, baseline, cooldowns } },
                armies = { [id] = { houseId, originId, commanderId?, locationId, units, morale,
-                                   supply, route, legStartDay?, legEndDay?, gather, starving } } } }
+                                   supply, route, legStartDay?, legEndDay?, gather, starving } },
+               wars = { [pairKey] = { attacker, defender, goalProvinceId, startDay, battleScore, offers } },
+               truces = { [pairKey] = last day }, sieges = { [provinceId] = { realmId, progress } },
+               battles = { [provinceId] = { attacker, defender, startDay, attackerLost, defenderLost } } } }
 ```
 
 * **Explicit fields:** every field is written and read explicitly, and type-checked on load.
@@ -270,7 +276,7 @@ Save record (schema version 3, `CampaignSerializer`):
   levy or garrison pools: they load full, sized to the saved development, without a warning. From
   schema 2 on the pools are required. `armyUpkeepAccrued` was added to schema 2 later: a save
   without it loads with 0. `MIGRATIONS[2]` cuts a saved march short before any of the six march
-  routes removed with milestone 3.
+  routes removed with milestone 3. `MIGRATIONS[3]` adds empty wars, truces, battles and sieges.
 * **Content drift:**
   * Entities added to content after a save are initialised from the bookmark, with a warning.
   * Entities that no longer exist make the load fail.

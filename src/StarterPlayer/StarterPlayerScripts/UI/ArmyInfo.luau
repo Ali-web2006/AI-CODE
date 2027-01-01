@@ -21,6 +21,7 @@ local Content = require(ReplicatedStorage.Shared.Data.Content)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
 local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local ReplicaStore = require(script.Parent.Parent.Controllers.ReplicaStore)
 local Format = require(script.Parent.Format)
 
@@ -82,9 +83,30 @@ local function dayCount(days: number): string
 	return if days == 1 then "1 day" else `{days} days`
 end
 
+-- "In battle at Riverrun" or "Besieging Riverrun (40%)" for an army at war where it stands.
+function ArmyInfo.warStatus(store: ReplicaStore.ReplicaStore, army: View): string?
+	local wars = store.campaign.wars
+	if not wars or army.legStartDay ~= nil then
+		return nil
+	end
+	local here = ArmyInfo.provinceName(army.locationId)
+	if WarRules.engaged(store.campaign.armies or {}, wars, army) then
+		return `In battle at {here}`
+	end
+	local siege = (store.campaign.sieges or {})[army.locationId]
+	if siege and siege.realmId == WarRules.realmOf(army.houseId) then
+		return `Besieging {here} ({siege.progress // 10}%)`
+	end
+	return nil
+end
+
 -- "Idle at Winterfell", "Marching to Moat Cailin — arrives in 27 days",
 -- "Gathering at Winterfell — arrives in 6 days", "Waiting for ships at Pyke".
-function ArmyInfo.ordersText(army: View, today: number?): string
+function ArmyInfo.ordersText(army: View, today: number?, store: ReplicaStore.ReplicaStore?): string
+	local war = if store then ArmyInfo.warStatus(store, army) else nil
+	if war then
+		return war
+	end
 	local status = ArmyInfo.status(army)
 	local here = ArmyInfo.provinceName(army.locationId)
 	if status == "idle" then
@@ -200,7 +222,7 @@ function ArmyInfo.tooltip(store: ReplicaStore.ReplicaStore, army: View): string
 	local lines = {
 		`<b>{Format.escape(ArmyInfo.name(army))}</b> · {Format.escape(if house then house.name else "?")}`,
 		`{Format.troops(army.troops)} men · Commander: {Format.escape(ArmyInfo.commanderText(store, army))}`,
-		Format.escape(ArmyInfo.ordersText(army, ArmyInfo.today(store))),
+		Format.escape(ArmyInfo.ordersText(army, ArmyInfo.today(store), store)),
 		`Morale {army.morale} · Supply {army.supply}{if army.starving then " · <b>starving</b>" else ""}`,
 	}
 	if army.houseId == store:myHouseId() then

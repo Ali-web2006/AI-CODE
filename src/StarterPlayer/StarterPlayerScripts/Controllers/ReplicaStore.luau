@@ -36,6 +36,8 @@ export type ChangeSet = {
 	characters: { [string]: boolean },
 	-- Armies added, changed or removed (a removed id is no longer in campaign.armies).
 	armies: { [string]: boolean },
+	-- Wars, truces, battles or sieges changed.
+	war: boolean,
 	events: { any },
 }
 
@@ -63,6 +65,7 @@ local function emptyChangeSet(full: boolean): ChangeSet
 		relations = {},
 		characters = {},
 		armies = {},
+		war = false,
 		events = {},
 	}
 end
@@ -150,6 +153,14 @@ function ReplicaStore.applyDelta(self: ReplicaStore, payload: { [string]: any })
 			changes.armies[armyId] = true
 		end
 		self.campaign.armies = armies
+		-- Wars, truces, battles and sieges arrive whole.
+		if campaign.wars then
+			self.campaign.wars = campaign.wars
+			self.campaign.truces = campaign.truces
+			self.campaign.battles = campaign.battles
+			self.campaign.sieges = campaign.sieges
+			changes.war = true
+		end
 	end
 	if payload.session then
 		self.session = payload.session

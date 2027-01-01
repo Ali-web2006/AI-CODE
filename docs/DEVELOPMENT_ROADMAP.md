@@ -18,7 +18,7 @@ the world feel alive; it needs things to do that matter.
 | M1 | Save safety | none | | Implemented and tested; Studio check pending |
 | M2 | Military and economy integrity | M1 | | Completed (Studio check passed) |
 | M3 | A map that tells the truth | decision D2 | | Implemented and tested; Studio check pending |
-| M4 | War and consequences (auto-resolved) | M2, M3 | Armies Phase 2 | Planned |
+| M4 | War and consequences (auto-resolved) | M2, M3 | Armies Phase 2 | Implemented and tested; Studio check pending |
 | M5 | Living-world AI | M4 | Armies Phase 4 | Planned |
 | M6 | Characters and dynasties | M4 (death-safe saves) | Phase 6 | Planned |
 | M7 | Feudal hierarchy | M6 | Phase 7 | Planned |
@@ -123,9 +123,9 @@ changes march times, which come from map positions.
 **Done (1 January 2027).** No outline moved. Eleven march routes added and six removed to match the
 drawn borders; five borders are mountains that cannot be crossed, drawn heavily; Crackclaw Point
 is Duskendale's, and the land at the Boneway's mouth is Yronwood's. Saves moved to schema 3. Still
-owed, with the war that makes conquest possible: occupation shown, and the thick realm borders
-moving with it (captured land already takes the captor's colour). `MapData.houses` keeps its own
-palette for the map generator.
+With M4: occupied land shows the occupier's colour and outline, and captured land keeps a realm
+border of its own (the traced realm borders themselves stay where they are). `MapData.houses`
+keeps its own palette for the map generator.
 
 ## M4 War and consequences
 
@@ -135,6 +135,10 @@ returning `BattleResult`; casualties, retreat, commander fate, occupation; relat
 houses may do; saves survive death. **Tests:** see [TEST_COVERAGE.md](TEST_COVERAGE.md).
 **Acceptance:** a declared war can be fought, won and ended, and changes the map. **Risk:** the
 largest campaign change so far; split it into war state, contact, resolver, occupation.
+
+**Done (1 January 2027).** Rules in [GAME_DESIGN.md](GAME_DESIGN.md#war-sharedruleswarrulesluau-and-battlerulesluau-constants-in-gameconfigwar). Computer houses fight the wars declared
+on them but declare none (M5). Saves moved to schema 4. Still owed: ruler death and succession
+(M6), walls and starvation in sieges, and fights between armies that pass on the road.
 
 ## M5 Living-world AI
 

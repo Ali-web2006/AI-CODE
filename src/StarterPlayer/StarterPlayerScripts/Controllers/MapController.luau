@@ -154,6 +154,8 @@ local regionBorderLayer: Frame
 local kingdomBorderLayer: Frame
 local selectionLayer: Frame
 local mineLayer: Frame
+local conquestLayer: Frame
+local warLayer: Frame
 local legend: Frame
 local bordersToggle: TextButton
 local modeButtons: { [string]: TextButton } = {}
@@ -250,13 +252,28 @@ end
 
 -- The colour of the realm a province belongs to: its own region's while the region's great house
 -- (or a vassal of it) holds it, else the colour of whoever took it.
+-- The colour of the realm occupying the province, when that is not its owner's own.
+local function occupierColor(provinceId: string): Color3?
+	local view = options.store:province(provinceId)
+	local occupier = view and view.occupierHouseId
+	if not occupier or realmOf(occupier) == realmOf((view :: any).ownerHouseId) then
+		return nil
+	end
+	return Theme.fromRGB(Content.houses[realmOf(occupier)].mapColor)
+end
+
+local function occupied(provinceId: string, color: Color3): Color3
+	local over = occupierColor(provinceId)
+	return if over then color:Lerp(over, MapConfig.OccupiedBlend) else color
+end
+
 local function realmColor(sub: Sub): Color3
 	local paramount = paramountOf(sub)
 	if paramount == sub.region.houseId then
-		return regionColors[sub.region.id]
+		return occupied(sub.data.provinceId, regionColors[sub.region.id])
 	end
 	local house = Content.houses[paramount]
-	return if house then Theme.fromRGB(house.mapColor) else Colors.Disabled
+	return occupied(sub.data.provinceId, if house then Theme.fromRGB(house.mapColor) else Colors.Disabled)
 end
 
 -- A sub-territory's atlas colour: its province's lore colour, a little lighter or darker by its
@@ -378,7 +395,7 @@ local function modeColor(sub: Sub): Color3
 		end
 		if mode == "realm" then
 			local owner = Content.houses[view.ownerHouseId]
-			color = if owner then Theme.fromRGB(owner.mapColor) else Colors.Disabled
+			color = occupied(provinceId, if owner then Theme.fromRGB(owner.mapColor) else Colors.Disabled)
 		elseif mode == "relations" then
 			local myHouseId = store:myHouseId()
 			if not myHouseId then
@@ -502,6 +519,74 @@ local function rebuildMine()
 	end
 	for _, path in Polygon.unionOutline(paths) do
 		outline(mineLayer, path, if previewHouseId then MapConfig.Picked else MapConfig.OwnProvinces)
+	end
+end
+
+-- Land that changed hands keeps a realm border of its own; occupied land is ringed in the
+-- occupier's colour.
+local conquestKey = ""
+local function rebuildConquests()
+	local found: { { id: string, style: Stroke } } = {}
+	local parts = {}
+	for _, provinceId in Content.provinceIds do
+		local first = subsByProvince[provinceId] and subsByProvince[provinceId][1]
+		local view = options.store:province(provinceId)
+		if not first or not view then
+			continue
+		end
+		local over = occupierColor(provinceId)
+		if over then
+			table.insert(found, { id = provinceId, style = { color = over, thickness = MapConfig.OccupiedThickness } })
+			table.insert(parts, `{provinceId}:{view.occupierHouseId}`)
+		elseif realmOf(view.ownerHouseId) ~= first.region.houseId then
+			table.insert(found, { id = provinceId, style = MapConfig.RegionBorder })
+			table.insert(parts, `{provinceId}={view.ownerHouseId}`)
+		end
+	end
+	local key = table.concat(parts, ",")
+	if key == conquestKey then
+		return
+	end
+	conquestKey = key
+	conquestLayer:ClearAllChildren()
+	for _, entry in found do
+		for _, path in provinceOutlines[entry.id] or {} do
+			outline(conquestLayer, path, entry.style)
+		end
+	end
+end
+
+-- A label over every province where a battle is fought or walls are besieged.
+local function rebuildWarMarkers()
+	warLayer:ClearAllChildren()
+	local campaign = options.store.campaign
+	local function mark(name: string, provinceId: string, text: string, color: Color3, lift: number)
+		local position = Content.provinces[provinceId].position
+		local label = UI.create("TextLabel", {
+			Name = name,
+			Text = text,
+			TextSize = Theme.TextSize.Small,
+			FontFace = Theme.Fonts.BodyBold,
+			TextColor3 = MapConfig.WarMarker.text,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(scalePosition(position.x, position.y).X.Scale, 0, scalePosition(position.x, position.y).Y.Scale, -lift),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, 20),
+			Parent = warLayer,
+		})
+		UI.padding(label, 0, 6)
+		UI.corner(label, 4)
+	end
+	for _, provinceId in Content.provinceIds do
+		if (campaign.battles or {})[provinceId] then
+			mark(`Battle_{provinceId}`, provinceId, "Battle", MapConfig.WarMarker.battle, 44)
+		end
+		local siege = (campaign.sieges or {})[provinceId]
+		if siege then
+			mark(`Siege_{provinceId}`, provinceId, `Siege {siege.progress // 10}%`, MapConfig.WarMarker.siege, 22)
+		end
 	end
 end
 
@@ -1394,6 +1479,7 @@ local function buildBorders()
 		end
 		kingdomHoverByRegion[region.id] = hover
 	end
+	conquestLayer = layer("Conquests", 4)
 	mineLayer = layer("OwnProvinces", 5)
 	selectionLayer = layer("Selection", 6)
 end
@@ -1893,6 +1979,7 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 	buildLabels()
 	buildLocations()
 	buildArmies()
+	warLayer = layer("WarMarkers", 20)
 	buildOverlay()
 
 	container:GetPropertyChangedSignal("AbsoluteSize"):Connect(onResize)
@@ -1998,6 +2085,11 @@ function MapController.refresh(changes: ReplicaStore.ChangeSet)
 	end
 	if all or next(changes.provinces) ~= nil then
 		rebuildMine()
+		conquestKey = if changes.full then "" else conquestKey
+		rebuildConquests()
+	end
+	if all or changes.war then
+		rebuildWarMarkers()
 	end
 	ArmyLayer.refresh(changes)
 end

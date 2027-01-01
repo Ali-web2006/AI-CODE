@@ -20,6 +20,7 @@ local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local TableUtil = require(ReplicatedStorage.Shared.Util.TableUtil)
 local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local CampaignState = require(script.Parent.CampaignState)
+local Military = require(script.Parent.Military)
 local SimContext = require(script.Parent.SimContext)
 
 type SimContext = SimContext.SimContext
@@ -307,28 +308,40 @@ local function destroy(sim: SimContext, army: ArmyState, provinceId: string)
 	})
 end
 
--- Where a broken army flees: a land neighbour with no enemy in it, its own realm's land first.
-local function retreatFrom(state: GameTypes.CampaignState, army: ArmyState, here: { [string]: { [string]: { ArmyState } } }): string?
+-- Where a broken army flees: a neighbour with no enemy in it, overland if it can, its own realm's
+-- land first. By sea only when the house has the ships free to carry it.
+local function retreatFrom(sim: SimContext, army: ArmyState, here: { [string]: { [string]: { ArmyState } } }): string?
+	local state = sim.state
 	local realm = WarRules.realmOf(army.houseId)
-	local fallback: string? = nil
-	for _, neighbour in TableUtil.sortedKeys(Content.provinces[army.locationId].adjacent) do
-		if Content.provinces[army.locationId].adjacent[neighbour] == "sea" then
-			continue
-		end
-		local safe = true
+	local adjacent = Content.provinces[army.locationId].adjacent
+	local ships = Military.shipsTotal(sim, army.houseId) - Military.shipsInUse(sim, army.houseId)
+	local canSail = ships >= MilitaryRules.shipsNeeded(MilitaryRules.troops(army.units), sim.config.Military)
+	local function safe(neighbour: string): boolean
 		for other in here[neighbour] or {} do
 			if WarRules.atWar(state.wars, realm, other) then
-				safe = false
+				return false
 			end
 		end
-		if safe then
-			if WarRules.controller(state.provinces[neighbour]) == realm then
-				return neighbour
+		return true
+	end
+	for _, bySea in { false, true } do
+		if bySea and not canSail then
+			break
+		end
+		local fallback: string? = nil
+		for _, neighbour in TableUtil.sortedKeys(adjacent) do
+			if (adjacent[neighbour] == "sea") == bySea and safe(neighbour) then
+				if WarRules.controller(state.provinces[neighbour]) == realm then
+					return neighbour
+				end
+				fallback = fallback or neighbour
 			end
-			fallback = fallback or neighbour
+		end
+		if fallback then
+			return fallback
 		end
 	end
-	return fallback
+	return nil
 end
 
 local function withoutMen(army: ArmyState, lost: number)
@@ -342,7 +355,7 @@ end
 
 local function rout(sim: SimContext, army: ArmyState, provinceId: string, here: { [string]: { [string]: { ArmyState } } }, dayNumber: number)
 	withoutMen(army, math.ceil(MilitaryRules.troops(army.units) * sim.config.War.PursuitLoss - 1e-9))
-	local destination = retreatFrom(sim.state, army, here)
+	local destination = retreatFrom(sim, army, here)
 	local days = destination and MilitaryRules.legDays(army.locationId, destination, army.units, sim.config.Military)
 	if not destination or not days or MilitaryRules.troops(army.units) < sim.config.Military.MinArmySize / 2 then
 		destroy(sim, army, provinceId)
@@ -509,11 +522,14 @@ end
 local function sieges(sim: SimContext, here: { [string]: { [string]: { ArmyState } } })
 	local state = sim.state
 	for _, provinceId in Content.provinceIds do
+		if state.battles[provinceId] then
+			continue -- a siege waits while the armies outside the walls fight
+		end
 		local province = state.provinces[provinceId]
 		local holder = WarRules.controller(province)
 		local besieger: string? = nil
 		local armies = here[provinceId]
-		if armies and not state.battles[provinceId] then
+		if armies then
 			local defended = false
 			for realm, list in armies do
 				-- Armies removed by today's battle no longer stand here.

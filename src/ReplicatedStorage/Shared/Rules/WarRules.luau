@@ -47,6 +47,19 @@ function WarRules.atWar(wars: { [string]: any }, houseA: string, houseB: string)
 	return WarRules.realmOf(houseA) ~= WarRules.realmOf(houseB) and wars[WarRules.key(houseA, houseB)] ~= nil
 end
 
+-- Standing (not on a leg) in a province where an army of an enemy realm stands too.
+function WarRules.engaged(armies: { [string]: any }, wars: { [string]: any }, army: any): boolean
+	if army.legStartDay ~= nil then
+		return false
+	end
+	for _, other in armies do
+		if other.locationId == army.locationId and other.legStartDay == nil and WarRules.atWar(wars, army.houseId, other.houseId) then
+			return true
+		end
+	end
+	return false
+end
+
 -- The realm that holds a province's walls: its occupier's, else its owner's.
 function WarRules.controller(province: Province): string
 	return WarRules.realmOf(province.occupierHouseId or province.ownerHouseId)

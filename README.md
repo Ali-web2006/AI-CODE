@@ -7,8 +7,8 @@ AI rulers who play by the same rules.
 
 **Status:** the foundation (a playable strategy prototype), Phase 1 (troops and visible
 armies) and Part A of the map upgrade (full-height framing, zoom levels and a smooth camera) are
-implemented and verified headlessly. The rest of the map upgrade (Parts B–D) is next, then
-battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio playtest in
+implemented and verified headlessly, and so are war, battles and sieges (milestone M4). The rest
+of the map upgrade (Parts B–D) is still to come. See [docs/PHASES.md](docs/PHASES.md). The manual Studio playtest in
 [docs/TEST_PLAN.md](docs/TEST_PLAN.md) §3 is still to be performed.
 
 ## What is in the game (the foundation and Phase 1)
@@ -36,6 +36,8 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
   maximums already take modifiers from a buildings hook, which the buildings phase will fill.
 * **AI rulers:** they develop their lands and court each other through the same validated
   commands players use.
+* **War:** declare war for a province; armies that meet fight over several days; sieges lead to
+  occupation; peace hands over land or gold. Computer houses defend themselves.
 * **Saves:** versioned save/load that asks before replacing an older save, saves when the host
   leaves and reports failures, with revision-conflict protection, retries, and a labelled
   in-memory fallback when DataStores are unavailable.

@@ -27,6 +27,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local ArmyInfo = require(script.Parent.ArmyInfo)
 local Format = require(script.Parent.Format)
@@ -117,7 +118,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 
 	local function ordersLabel(army: View, order: number, parentFrame: Instance, size: number?, color: Color3?): TextLabel
 		local label = UI.label({
-			text = ArmyInfo.ordersText(army, ArmyInfo.today(store)),
+			text = ArmyInfo.ordersText(army, ArmyInfo.today(store), store),
 			size = size or Theme.TextSize.Body,
 			color = color or Colors.Ink,
 			wrap = true,
@@ -272,7 +273,11 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 				end
 			end,
 		})
-		if ctx.isBusy(moveKey) then
+		local engaged = store.campaign.wars ~= nil and WarRules.engaged(store.campaign.armies or {}, store.campaign.wars, army)
+		local locked = `The {name} is locked in battle.`
+		if engaged then
+			UI.setEnabled(move, false, locked)
+		elseif ctx.isBusy(moveKey) then
 			UI.setEnabled(move, false, BUSY)
 		elseif pending then
 			Tooltip.setText(move, "Stop choosing a destination; the army keeps its current orders.")
@@ -321,7 +326,9 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 				ctx.run(Commands.SplitArmy, { armyId = armyId }, splitKey)
 			end,
 		})
-		if status ~= "idle" then
+		if engaged then
+			UI.setEnabled(splitButton, false, locked)
+		elseif status ~= "idle" then
 			UI.setEnabled(splitButton, false, `The {name} cannot divide while it has orders to march.`)
 		elseif army.troops < 2 * config.MinArmySize or splitTroops < config.MinArmySize then
 			UI.setEnabled(splitButton, false, `The {name} has {men(army.troops)} men; each half must have at least {men(config.MinArmySize)}.`)
@@ -355,7 +362,9 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 			elseif returned == 0 then "Nobody returns at once. Your levies refill over the coming months, as far as your provinces can muster."
 			else `{men(returned)} men return to your levies now; the other {men(rest)} leave your service, and your levies refill over the coming months.`
 		promised = returned
-		if ctx.isBusy(disbandKey) then
+		if engaged then
+			UI.setEnabled(disband, false, locked)
+		elseif ctx.isBusy(disbandKey) then
 			UI.setEnabled(disband, false, BUSY)
 		elseif confirming then
 			Tooltip.setText(disband, "Keep the army under arms.")
@@ -611,7 +620,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		for _, entry in liveOrders do
 			local army = store:army(entry.armyId)
 			if army then
-				entry.label.Text = ArmyInfo.ordersText(army, today)
+				entry.label.Text = ArmyInfo.ordersText(army, today, store)
 			end
 		end
 	end
@@ -623,7 +632,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 			end
 			local myHouseId = store:myHouseId()
 			local selectedId = ctx.selectedArmy()
-			local relevant = changes.full or changes.session or (myHouseId ~= nil and changes.houses[myHouseId] == true)
+			local relevant = changes.full or changes.session or changes.war or (myHouseId ~= nil and changes.houses[myHouseId] == true)
 			local ticked = false
 			if not relevant then
 				for armyId in changes.armies do
