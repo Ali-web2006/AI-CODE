@@ -80,9 +80,10 @@ triangles, and the client-server code boundary (both share one module cache).
 | Map colours stay under the borders while zooming and dragging | Director | `d3e91c9` |
 | M2: men and gold are finite (TEST_PLAN §3.11b) | Director | `f3c743f` |
 | The map looks right (realms zoomed out, duchies zoomed in) | Director | `f5e1d95` |
+| The painted land on the zoomed-in map looks right (TEST_PLAN §3.16) | Director | `2c35330` |
 
-Not yet confirmed: M1 save safety against real DataStores, tile seams and frame rate, and the
-other procedures of [TEST_PLAN.md](TEST_PLAN.md) section 3.
+Not yet confirmed: M1 save safety against real DataStores, tile seams and frame rate, the painted
+land on a phone, and the other procedures of [TEST_PLAN.md](TEST_PLAN.md) section 3.
 
 ## Studio checks for you
 
