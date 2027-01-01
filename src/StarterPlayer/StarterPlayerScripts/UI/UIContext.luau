@@ -35,6 +35,8 @@ export type Context = {
 	focusHouse: (houseId: string) -> (),
 	-- Opens a character's page over the current screen.
 	showCharacter: (characterId: string) -> (),
+	-- A function that shows the province in 3D, or nil if it has no scene.
+	view3D: (provinceId: string) -> (() -> ())?,
 	notify: (text: string, tone: string) -> (),
 	isCompact: () -> boolean,
 	-- A small or upright screen: the home screen's panel becomes a sheet along the bottom.

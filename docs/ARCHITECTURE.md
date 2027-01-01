@@ -444,6 +444,10 @@ field by field).
   joints and animation) once all of it has arrived (the server puts the part count on it) and its
   meshes and textures have downloaded; until then it shows the house crest and a loading note.
   Built avatars are downloaded ahead.
+* 3D scenes (`Data/World/Scenes`): castle models imported in Studio. `Services/SceneService` moves
+  them from Workspace to `ReplicatedStorage.Scenes` at start; `UI/SceneViewer`, opened from the
+  province panel, copies one into the player's own Workspace with snow under and over it, takes
+  the screens out of the way and orbits the camera. Nothing is replicated back.
 * `tools/mapgen/generate_map.py` regenerates the outline block of `MapData` from the reference
   map; `tools/mapgen/build_sigils.py` regenerates `SigilArt` from `tools/mapgen/sigils/*.py`.
 

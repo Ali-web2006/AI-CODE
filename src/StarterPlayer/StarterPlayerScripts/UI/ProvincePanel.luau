@@ -293,6 +293,10 @@ function ProvincePanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.P
 		if definition.holding.description then
 			UI.label({ text = definition.holding.description, font = Fonts.SerifItalic, size = Theme.TextSize.Small, wrap = true, color = Colors.Ink, order = 3, parent = content })
 		end
+		local openScene = ctx.view3D(provinceId)
+		if openScene then
+			UI.button({ text = `See {definition.holding.name} in 3D`, variant = "secondary", size = UDim2.new(1, 0, 0, 34), order = 3, parent = content, onActivated = openScene })
+		end
 
 		-- Owner card
 		local ownerCard = UI.card({ LayoutOrder = 4, Parent = content })

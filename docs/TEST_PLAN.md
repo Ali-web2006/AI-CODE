@@ -397,5 +397,8 @@ place, then turn on Game Settings → Security → "Enable Studio Access to API 
    the map table.
 5. Device emulator (a phone): **Expected:** the house panel is a sheet along the bottom and nothing
    is cut off.
+6. With a Winterfell model imported (File → Import), play, lead a house, click Winterfell and press
+   **See Winterfell in 3D**. **Expected:** the castle on snow with snow falling; drag turns it,
+   scroll zooms, Back returns to the map as it was.
 
 Record the results of §3 in this file when performed (date, Studio version, pass/fail notes).

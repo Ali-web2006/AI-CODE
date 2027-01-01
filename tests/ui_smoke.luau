@@ -90,6 +90,7 @@ local VIEWPORT = roblox.Vector2.new(1280, 720)
 
 local reals = setmetatable({}, { __mode = "k" })
 local sizeOverrides = setmetatable({}, { __mode = "k" }) -- AbsoluteSize of a proxy other than VIEWPORT
+local workspaceCamera = setmetatable({}, { __mode = "k" }) -- the Workspace proxy's CurrentCamera
 local proxies = setmetatable({}, { __mode = "k" })
 local signals = setmetatable({}, { __mode = "k" })
 local remoteRouter: { [string]: (...any) -> ...any } = {}
@@ -250,6 +251,9 @@ Proxy.__index = function(self, key)
 	elseif key == "AbsolutePosition" then
 		return roblox.Vector2.zero
 	end
+	if key == "CurrentCamera" and workspaceCamera[self] then
+		return workspaceCamera[self]
+	end
 	local real = reals[self]
 	local value = real[key]
 	if typeof(value) == "Instance" then
@@ -299,7 +303,7 @@ local describedAvatars = {}
 local brokenAssets = {}
 local playerGui = wrap(roblox.Instance.new("Folder"))
 playerGui.Name = "PlayerGui"
-local camera = { ViewportSize = VIEWPORT }
+local camera = { ViewportSize = VIEWPORT, CameraType = roblox.Enum.CameraType.Custom, CFrame = roblox.CFrame.new(0, 10, 0), FieldOfView = 70 }
 local viewportChanged = newSignal()
 function camera:GetPropertyChangedSignal()
 	return viewportChanged
@@ -386,12 +390,7 @@ local services = {
 	StarterGui = { SetCoreGuiEnabled = function() end },
 	-- The Roblox menu (Esc opens it); the test fires MenuOpened to stand for it.
 	GuiService = { MenuOpened = newSignal() },
-	Workspace = {
-		CurrentCamera = camera,
-		GetPropertyChangedSignal = function()
-			return newSignal()
-		end,
-	},
+	Workspace = wrap(place:GetService("Workspace")),
 	RunService = {
 		IsStudio = function()
 			return true
@@ -428,6 +427,17 @@ local datatypes = {
 	"NumberRange", "NumberSequence", "NumberSequenceKeypoint", "Rect", "UDim", "UDim2", "Vector2", "Vector3",
 }
 local cache = {}
+-- Lune's CFrame.lookAt turns a tilted camera the wrong way, so the code under test gets a right one.
+local CFrameFixed = setmetatable({
+	lookAt = function(at, target, upward)
+		if upward then
+			return roblox.CFrame.lookAt(at, target, upward) -- the map's top-down cameras
+		end
+		local look = (target - at).Unit
+		local right = look:Cross(roblox.Vector3.new(0, 1, 0)).Unit
+		return roblox.CFrame.fromMatrix(at, right, right:Cross(look), -look)
+	end,
+}, { __index = roblox.CFrame })
 local function requireModule(module)
 	local real = unwrap(module)
 	if cache[real] then
@@ -453,6 +463,7 @@ local function requireModule(module)
 	for _, name in datatypes do
 		env[name] = (roblox :: any)[name]
 	end
+	env.CFrame = CFrameFixed
 	env.Path2DControlPoint = {
 		new = function(position, left, right)
 			assert(typeof(position) == "UDim2", "Path2DControlPoint position must be a UDim2")
@@ -543,6 +554,27 @@ for _, spec in { { "RemoteFunction", Protocol.Remotes.Command }, { "RemoteFuncti
 	remote.Parent = net
 end
 net.Parent = place:GetService("ReplicatedStorage")
+workspaceCamera[services.Workspace] = camera
+place:GetService("Lighting").ClockTime = 14 -- Lune gives a fresh place no time of day
+local castle = roblox.Instance.new("Model")
+castle.Name = "winterfell-full-size"
+for _, mesh in {
+	{ "Wall100ft_stone", -100, 20, 0, 4, 46, 200 },
+	{ "Wall100ft_stone", 100, 20, 0, 4, 46, 200 },
+	{ "PathMain_path", 0, 3, 300, 20, 2, 400 },
+	{ "Wolfswood1", 600, 30, -800, 100, 60, 100 },
+} do
+	local group = roblox.Instance.new("Model")
+	group.Name = mesh[1]
+	local part = roblox.Instance.new("MeshPart")
+	part.Size = roblox.Vector3.new(mesh[5], mesh[6], mesh[7])
+	part.CFrame = roblox.CFrame.new(mesh[2], mesh[3], mesh[4])
+	part.Parent = group
+	group.Parent = castle
+end
+castle.Parent = place:GetService("Workspace")
+requirePath("ServerScriptService.Services.SceneService").start() -- as Bootstrap does
+
 local AvatarService = requirePath("ServerScriptService.Services.AvatarService")
 AvatarService.retryDelay, AvatarService.cooldown = 0, 0
 remoteRouter[Protocol.Remotes.Avatar] = AvatarService.request -- as RemoteService does
@@ -2472,6 +2504,83 @@ local function figureChecks()
 	table.remove(handlerErrors)
 end
 figureChecks()
+
+-- The 3D scene ------------------------------------------------------------------------------------
+local function sceneChecks()
+	local scenes = wrap(place:GetService("ReplicatedStorage")):FindFirstChild("Scenes")
+	local kept = scenes:FindFirstChild("winterfell-full-size")
+	local loose = 0
+	for _, part in kept and kept:GetDescendants() or {} do
+		loose += if part:IsA("BasePart") and not part.Anchored then 1 else 0
+	end
+	check(kept ~= nil and loose == 0 and place:GetService("Workspace"):FindFirstChild("winterfell-full-size") == nil,
+		"the server keeps an imported castle out of the game world, anchored")
+
+	click(guiRoot():FindFirstChild("Province_white_harbor", true))
+	check(findContaining(" in 3D") == nil, "a province without a model offers no 3D view")
+	click(guiRoot():FindFirstChild("Province_winterfell", true))
+	local open = findByText("See Winterfell in 3D", "TextButton")
+	check(open ~= nil, "Winterfell's panel offers to show it in 3D")
+	if not open then
+		return
+	end
+	local lighting = place:GetService("Lighting")
+	settle() -- the map's own flight to Winterfell
+	local clockBefore, zoomBefore = lighting.ClockTime, canvasZoom()
+	local before = camera.CFrame
+	click(open)
+	local world = services.Workspace:FindFirstChild("IronThroneScene")
+	local main = playerGui:FindFirstChild("IronThroneMain")
+	local backdrop = playerGui:FindFirstChild("IronThroneBackdrop")
+	check(world ~= nil and world:FindFirstChild("winterfell-full-size", true) ~= nil and main.Enabled == false and backdrop.Enabled == false,
+		"it puts the castle in the world and takes the game's screens out of the way")
+	local centre = roblox.Vector3.new(0, 0, 0)
+	local function distance(): number
+		return (camera.CFrame.Position - centre).Magnitude
+	end
+	local function lookingAtTheCastle(): boolean
+		-- Dead ahead of the camera: a quarter of the way up the walls, above their middle.
+		local seen = camera.CFrame:PointToObjectSpace(roblox.Vector3.new(0, 2 + (43 - 2) * 0.25, 0))
+		return math.abs(seen.X) < 0.5 and math.abs(seen.Y) < 0.5 and seen.Z < 0
+	end
+	check(camera.CameraType == roblox.Enum.CameraType.Scriptable and camera.CFrame.Position.Y > 60 and lookingAtTheCastle() and distance() < 600,
+		`seen from above, framed on its walls, not the far forest ({string.format("%.0f", distance())} studs)`)
+	local snowTop, falling = nil, false
+	for _, thing in world:GetDescendants() do
+		if thing:IsA("BasePart") and thing.Material == roblox.Enum.Material.Snow then
+			snowTop = thing.CFrame.Position.Y + thing.Size.Y / 2
+		elseif thing:IsA("ParticleEmitter") then
+			falling = true
+		end
+	end
+	check(snowTop ~= nil and math.abs(snowTop - 2) < 0.1 and falling, "on snow at the level of its paths, with snow falling")
+
+	local Input = services.UserInputService
+	local press = { UserInputType = roblox.Enum.UserInputType.MouseButton1 }
+	local start, away = camera.CFrame.Position, distance()
+	Input.InputBegan:Fire(press, false)
+	Input.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseMovement, Delta = roblox.Vector3.new(150, 0, 0), Position = roblox.Vector3.new(700, 360, 0) }, false)
+	Input.InputEnded:Fire(press, false)
+	local turned = camera.CFrame.Position
+	check((turned - start).Magnitude > 50 and math.abs(turned.Y - start.Y) < 1 and math.abs(distance() - away) < 30, "dragging turns around it")
+	Input.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseMovement, Delta = roblox.Vector3.new(150, 0, 0), Position = roblox.Vector3.new(700, 360, 0) }, false)
+	check((camera.CFrame.Position - turned).Magnitude < 0.01, "only while the button is down")
+	settle()
+	Input.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseWheel, Position = roblox.Vector3.new(0, 0, 1) }, false)
+	check(distance() < away - 20 and canvasZoom() == zoomBefore, "the wheel moves closer, and the map behind does not zoom")
+
+	click(findByText("Back", "TextButton"))
+	check(services.Workspace:FindFirstChild("IronThroneScene") == nil and camera.CameraType == roblox.Enum.CameraType.Custom
+		and (camera.CFrame.Position - before.Position).Magnitude < 0.01 and camera.FieldOfView == 70
+		and main.Enabled and backdrop.Enabled and lighting.ClockTime == clockBefore and scenes:FindFirstChild("winterfell-full-size") ~= nil,
+		"Back returns to the game as it was")
+	local away2 = camera.CFrame.Position
+	Input.InputBegan:Fire(press, false)
+	Input.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseMovement, Delta = roblox.Vector3.new(150, 0, 0), Position = roblox.Vector3.new(700, 360, 0) }, false)
+	Input.InputEnded:Fire(press, false)
+	check((camera.CFrame.Position - away2).Magnitude < 0.01, "and stops listening")
+end
+sceneChecks()
 
 -- Character pages --------------------------------------------------------------------------------
 local function characterPageChecks()

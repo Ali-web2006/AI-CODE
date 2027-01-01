@@ -17,6 +17,7 @@ images.
 | Location icons | `src/StarterPlayer/StarterPlayerScripts/UI/MapIcons.luau` | Drawn from plain frames in code (castle, house, anchor, tower) | Original |
 | Block figures (only for a character with no avatar; none today) | `UI/CharacterFigure` and `Shared/Data/Characters/CharacterLooks` | Plain Roblox parts and the engine's classic head mesh, built in code; no avatar assets or textures | Original designs |
 | Avatars of all 52 characters | `Shared/Data/Characters/CharacterAvatars`, built by `Services/AvatarService` | Roblox catalogue items put together with HumanoidDescription; the items are listed below | Items belong to their makers and are used through Roblox's avatar system, not copied into the project. The outfits chosen are our own and copy no actor or costume |
+| 3D castle scene (Winterfell test) | Imported in Studio from the director's model file; shown by `UI/SceneViewer` | A GLB exported from Blender, imported with Studio's importer. The file records no author or licence. Not yet in the repository | Supplied by the project owner as their own |
 | Opening-screen scenery | `UI/Landscape` | Plain parts placed in code, one scene per region | Original |
 | Fonts | `src/StarterPlayer/StarterPlayerScripts/UI/Theme.luau` | Roblox built-in fonts only (Grenze Gotisch, Merriweather, Source Sans), taken from the engine's own font list | Roblox |
 

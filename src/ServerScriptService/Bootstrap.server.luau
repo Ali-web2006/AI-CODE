@@ -22,6 +22,7 @@ local AvatarService = require(script.Parent.Services.AvatarService)
 local CampaignService = require(script.Parent.Services.CampaignService)
 local PersistenceService = require(script.Parent.Services.PersistenceService)
 local RemoteService = require(script.Parent.Services.RemoteService)
+local SceneService = require(script.Parent.Services.SceneService)
 
 local environment: "development" | "production" = if GameConfig.Environment.Mode == "auto"
 	then (if RunService:IsStudio() then "development" else "production")
@@ -61,5 +62,6 @@ local host = CampaignHost.new({
 local remotes = RemoteService.start(host, AvatarService.request)
 CampaignService.start(host, remotes)
 AvatarService.start()
+SceneService.start()
 
 diagnostics:info("Bootstrap", `server ready ({environment}, storage: {persistence.status.backendName})`)

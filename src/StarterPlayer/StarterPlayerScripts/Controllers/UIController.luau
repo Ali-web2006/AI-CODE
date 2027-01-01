@@ -57,6 +57,7 @@ local LobbyScreen = require(UIFolder.LobbyScreen)
 local Notifications = require(UIFolder.Notifications)
 local ProvincePanel = require(UIFolder.ProvincePanel)
 local RealmPanel = require(UIFolder.RealmPanel)
+local SceneViewer = require(UIFolder.SceneViewer)
 local Theme = require(UIFolder.Theme)
 local Tooltip = require(UIFolder.Tooltip)
 local TopBar = require(UIFolder.TopBar)
@@ -131,6 +132,7 @@ function UIController.start()
 		Parent = playerGui,
 	})
 
+	local sceneViewer = SceneViewer.mount(playerGui, { backdropGui :: ScreenGui, mainGui :: ScreenGui, overlayGui :: ScreenGui })
 	local mainRoot, mainScale = scaledRoot(mainGui, "Root")
 	local overlayRoot, overlayScale = scaledRoot(overlayGui, "Root")
 	Tooltip.mount(overlayRoot, Theme)
@@ -183,6 +185,7 @@ function UIController.start()
 		showCharacter = function(characterId: string)
 			characterPage.open(characterId)
 		end,
+		view3D = sceneViewer.opener,
 		notify = function(text, tone)
 			notifications.toast(text, tone)
 		end,
@@ -276,7 +279,7 @@ function UIController.start()
 			return scale
 		end,
 		isBlocked = function()
-			return characterPage.isOpen() or lobby.coversMap()
+			return characterPage.isOpen() or lobby.coversMap() or sceneViewer.isOpen()
 		end,
 		onSelect = function(provinceId)
 			if not inGame then
