@@ -32,6 +32,7 @@ local GameClock = require(script.Parent.GameClock)
 local Military = require(script.Parent.Military)
 local SimContext = require(script.Parent.SimContext)
 local War = require(script.Parent.War)
+local WarAI = require(script.Parent.WarAI)
 
 type SystemFn = (sim: SimContext.SimContext, index: number) -> ()
 type System = { name: string, run: SystemFn }
@@ -74,6 +75,7 @@ function Simulation.new(options: Options): Simulation
 		dailySystems = {
 			{ name = "Military", run = Military.processDay },
 			{ name = "War", run = War.processDay },
+			{ name = "WarAI", run = WarAI.processDay },
 		},
 		monthlySystems = {
 			{ name = "Economy", run = Economy.processMonth },

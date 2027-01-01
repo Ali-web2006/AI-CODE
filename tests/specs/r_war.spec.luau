@@ -355,6 +355,66 @@ return function(t)
 		expectValid(sim)
 	end)
 
+	-- Computer houses at war -----------------------------------------------------------------------
+
+	local function fielded(sim, houseId: string): number
+		local total = 0
+		for _, placed in sim.state.armies do
+			if placed.houseId == houseId then
+				total += men(placed)
+			end
+		end
+		return total
+	end
+
+	t.test("a computer defender musters its levies and comes to meet the invader", function()
+		local sim = newSim({ human = { lannister = true } })
+		declare(sim, "lannister", "riverrun")
+		army(sim, "lannister", "riverrun", { levy_spearmen = 3000 })
+		days(sim, 5)
+		expect.truthy(fielded(sim, "tully") > 0, "Riverrun calls its banners")
+		daysUntil(sim, 90, function()
+			return sim.state.battles.riverrun ~= nil
+		end)
+		expectValid(sim)
+	end)
+
+	t.test("a computer attacker marches on the province it declared for", function()
+		local sim = newSim({ human = { tully = true } })
+		declare(sim, "lannister", "riverrun")
+		daysUntil(sim, 180, function()
+			return sim.state.provinces.riverrun.occupierHouseId == "lannister"
+		end)
+		expectValid(sim)
+	end)
+
+	t.test("a war between computer houses is fought to a peace, and their armies go home", function()
+		local sim = newSim({ human = {} })
+		declare(sim, "lannister", "riverrun")
+		daysUntil(sim, 800, function()
+			return sim.state.wars["lannister|tully"] == nil
+		end)
+		expect.truthy(sim.state.truces["lannister|tully"])
+		days(sim, 120)
+		expect.equal(fielded(sim, "lannister") + fielded(sim, "tully") + fielded(sim, "frey"), 0, "everyone went home")
+		expectValid(sim)
+	end)
+
+	t.test("a computer house in debt calls nobody", function()
+		local sim = newSim({ human = { lannister = true } })
+		sim.state.houses.tully.treasury = -50
+		declare(sim, "lannister", "riverrun")
+		days(sim, 5)
+		expect.equal(fielded(sim, "tully"), 0)
+	end)
+
+	t.test("computer houses leave alone armies that are no part of any war", function()
+		local sim = newSim({ human = {} })
+		army(sim, "tully", "riverrun", { levy_spearmen = 1000 })
+		days(sim, 30)
+		expect.equal(fielded(sim, "tully"), 1000)
+	end)
+
 	-- Saves ----------------------------------------------------------------------------------------
 
 	local function roundTrip(record)
