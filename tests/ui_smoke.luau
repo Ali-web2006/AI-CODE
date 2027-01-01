@@ -577,7 +577,6 @@ end
 local wedgeCount = countWedges(fills)
 check(wedgeCount > 4000 and fills:FindFirstChild(MapData.subTerritories[1].id, true) ~= nil, `map land is drawn with flat triangles, grouped by sub-territory ({wedgeCount} wedges)`)
 check(mapRoot:FindFirstChild("Crest_stark", true) == nil and mapRoot:FindFirstChild("Crest_crownlands", true) == nil, "the map carries no crests: realms and duchies are named instead")
-check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE\nWOLFSWOOD", "TextLabel") ~= nil, "zoomed in on the seat, the duchies are named")
 check(findByText("TARGARYEN", "TextLabel") == nil, "no Targaryen label in 297 AC")
 local duchyBorders = mapRoot:FindFirstChild("DuchyBorders", true)
 local paths = 0
@@ -588,7 +587,7 @@ if duchyBorders then
 		end
 	end
 end
-check(duchyBorders ~= nil and duchyBorders.Visible and paths >= #Content.provinceIds, `duchy borders are drawn ({paths} paths)`)
+check(duchyBorders ~= nil and not duchyBorders.Visible and paths >= #Content.provinceIds, `duchy borders are drawn ({paths} paths), hidden in the wide view`)
 
 -- The view, read from the map-sized canvas (placed in whole pixels, so zoom is exact to about
 -- 0.001): the map point in the middle of the map area and the zoom (UI scale 1).
@@ -614,12 +613,23 @@ local MapController = requirePath("StarterPlayer.StarterPlayerScripts.Controller
 local MapConfig = requirePath("StarterPlayer.StarterPlayerScripts.UI.MapConfig")
 local winterfellAt = screenAt(Content.provinces.winterfell.position.x, Content.provinces.winterfell.position.y)
 check(startSettled and renderStepped:connectedCount() == 0, "the first view glides to the seat and lets go of RenderStepped when it lands")
--- (The start zoom counts from the whole-map view: the 720 px map area's height over the frame's.)
-check(math.abs(canvasZoom() - MapConfig.Camera.StartZoom * 720 / (MapConfig.View.Bounds.maxY - MapConfig.View.Bounds.minY) * MapConfig.View.FitMargin) < ZOOM_EPS
-	and MapController.blend() == 1 and winterfellAt.X > 0 and winterfellAt.X < 1280 and winterfellAt.Y > 0 and winterfellAt.Y < 720,
-	"the first view shows Winterfell at the start zoom, with its duchies")
--- Rough boxes (duchy capitals draw about 0.8 of their size wide): at the first view's zoom no duchy name lies on another.
+-- (The first view is the wide view: the 1280 px map area's width over the frame's.)
+local function wideZoomAt(width: number): number
+	return width / (MapConfig.View.Bounds.maxX - MapConfig.View.Bounds.minX) * MapConfig.View.FitMargin
+end
+check(math.abs(canvasZoom() - wideZoomAt(1280)) < ZOOM_EPS and MapController.blend() == 0
+	and winterfellAt.X > 0 and winterfellAt.X < 1280 and winterfellAt.Y > 0 and winterfellAt.Y < 720,
+	"the first view fills the width, centred on Winterfell")
+check(findByText("THE\nNORTH", "TextLabel") ~= nil and findByText("WINTERFELL", "TextLabel") == nil, "and shows the realms, not yet the duchies")
+-- Rough boxes (duchy capitals draw about 0.8 of their size wide): on the game's real map area, at
+-- the first zoom that shows duchies, no duchy name lies on another.
 do
+	local zooms = MapConfig.Zoom
+	sizeOverrides[mapRoot] = roblox.Vector2.new(816, 662)
+	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+	MapController.focusProvince("winterfell", wideZoomAt(816) * (zooms.BlendStart + (zooms.BlendEnd - zooms.BlendStart) * zooms.BorderSwitch) * 1.01)
+	settle()
+	check(findByText("WINTERFELL", "TextLabel") ~= nil and findByText("THE\nWOLFSWOOD", "TextLabel") ~= nil and duchyBorders.Visible, "scrolling closer shows the duchies")
 	local canvas = mapRoot:FindFirstChild("Canvas")
 	local boxes, clashes = {}, {}
 	for _, provinceId in Content.provinceIds do
@@ -645,6 +655,10 @@ do
 		table.insert(boxes, box)
 	end
 	check(#clashes == 0, `no duchy name lies over another (clashing: {table.concat(clashes, ", ")})`)
+	sizeOverrides[mapRoot] = nil
+	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+	MapController.focusProvince("winterfell", wideZoomAt(1280) * 1.8)
+	settle()
 end
 local UserInputService = services.UserInputService
 local harrenhal = Content.provinces.harrenhal.position
@@ -1182,12 +1196,20 @@ local function mapCameraChecks()
 
 	-- The whole-map view: Westeros from Beyond the Wall to Dorne fills the map area's height.
 	-- The [ ] button glides there: an eased flight on RenderStepped.
-	local fitZoom = AREA.Y / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin
-	-- A zoom in each level (the levels count from the whole-map view).
+	local fitZoom = AREA.Y / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin -- all of Westeros
+	local wideZoom = wideZoomAt(AREA.X)
+	-- A zoom in each level (the levels count from the wide view).
 	local levels = MapConfig.Zoom
-	local blendZoom = fitZoom * (levels.BlendStart + (levels.BlendEnd - levels.BlendStart) * 0.35)
-	local atlasZoom = fitZoom * (levels.Notable - 0.8) -- close enough in that Westeros overfills the view
-	local closeZoom = fitZoom * levels.Close * 1.01
+	local blendZoom = wideZoom * (levels.BlendStart + (levels.BlendEnd - levels.BlendStart) * 0.35)
+	local atlasZoom = wideZoom * (levels.Atlas + 0.3)
+	local closeZoom = wideZoom * levels.Close * 1.01
+	-- The [ ] button, until the view is all of Westeros (or the wide view).
+	local function showAll()
+		if canvasZoom() > fitZoom + ZOOM_EPS then
+			click(findByText("[ ]", "TextButton"))
+			settle()
+		end
+	end
 	check(flyToProvince("harrenhal", 1.0), "a flight to Harrenhal at zoom 1.0 ends there")
 	click(findByText("[ ]", "TextButton"))
 	local flying = renderStepped:connectedCount() == 1
@@ -1202,6 +1224,18 @@ local function mapCameraChecks()
 	check(near((left + right) / 2, AREA.X / 2, 1), "and centres the frame horizontally")
 	check(MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not detailFills.Visible, "the whole-map view is the political map")
 	check(canvasOnFills(), "the canvas of borders and labels sits on the fills")
+	click(findByText("[ ]", "TextButton"))
+	check(settle() and near(canvasZoom(), wideZoom, ZOOM_EPS), "[ ] again goes back to the wide view")
+	local wideLeft, _, wideRight = frameEdges()
+	local northName = mapRoot:FindFirstChild("RealmLabel_north", true)
+	check(near(wideLeft, 0, 1) and near(wideRight, AREA.X, 1) and MapController.blend() == 0 and northName.Visible and northName.TextSize >= 40,
+		`which fills the width, one colour a realm with large names ({northName.TextSize})`)
+	local winterfellName = mapRoot:FindFirstChild("Province_winterfell", true):FindFirstChild("Label")
+	local deepwoodName = mapRoot:FindFirstChild("Province_wolfswood", true):FindFirstChild("Label")
+	check(mapRoot:FindFirstChild("Province_winterfell", true).Visible and not winterfellName.Visible and not deepwoodName.Visible,
+		"the wide view shows castle icons without their names")
+	showAll()
+	check(mapRoot:FindFirstChild("Province_winterfell", true).Visible == false, "all of Westeros shows no castle icons")
 
 	-- The colour of each province in a layer (every wedge of its sub-territories), or nil if mixed.
 	local function colourOf(layer, provinceId: string): string?
@@ -1374,8 +1408,10 @@ local function mapCameraChecks()
 	check(near(left, 0, 1) and near(top, 0, 1), "and the other way at the left edge")
 	click(findByText("[ ]", "TextButton"))
 	settle()
+	click(findByText("[ ]", "TextButton"))
+	settle()
 	left, top, right = frameEdges()
-	check(near((left + right) / 2, AREA.X / 2, 1) and near(canvasZoom(), fitZoom, ZOOM_EPS), "[ ] centres the whole map again")
+	check(near((left + right) / 2, AREA.X / 2, 1) and near(canvasZoom(), fitZoom, ZOOM_EPS), "[ ] and [ ] again centres all of Westeros")
 
 	-- Zoomed in, the view stops at the frame's edges.
 	check(flyToProvince("harrenhal", 2), "a flight to Harrenhal at zoom 2 ends there")
@@ -1543,7 +1579,21 @@ local function mapCameraChecks()
 	settle()
 	sizeOverrides[mapRoot] = roblox.Vector2.new(1000, 900)
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
-	check(near(canvasZoom(), 900 / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_EPS), "when it grows taller than the whole-map view, the view refits")
+	check(near(canvasZoom(), 900 / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_EPS), "all of Westeros stays whole when the map area grows taller")
+	click(findByText("[ ]", "TextButton"))
+	settle()
+	sizeOverrides[mapRoot] = roblox.Vector2.new(1188, 662)
+	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+	check(near(canvasZoom(), wideZoomAt(1188), ZOOM_EPS), "and the wide view stays wide when it widens (the panel hidden)")
+	-- A map area as tall as Westeros is narrow: the two views are one, and [ ] does no harm.
+	sizeOverrides[mapRoot] = roblox.Vector2.new(300, 900)
+	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+	click(findByText("[ ]", "TextButton"))
+	settle()
+	local tall = canvasZoom()
+	click(findByText("[ ]", "TextButton"))
+	settle()
+	check(near(canvasZoom(), tall, ZOOM_EPS) and near(tall, 900 / (bounds.maxY - bounds.minY), ZOOM_EPS), "on a very tall map area both views are all of Westeros")
 
 	-- On the real layout (a map area of 816 x 662) the wheel and a pinch zoom towards the pointer
 	-- from the whole-map view on, in the political look; at Westeros's edges the view shifts just
@@ -1553,8 +1603,10 @@ local function mapCameraChecks()
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 	local realFit = REAL.Y / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin
 	local function fromWholeMap(provinceId: string)
-		click(findByText("[ ]", "TextButton"))
-		settle()
+		if canvasZoom() > realFit + ZOOM_EPS then
+			click(findByText("[ ]", "TextButton"))
+			settle()
+		end
 		local position = Content.provinces[provinceId].position
 		return roblox.Vector2.new(position.x, position.y), screenAt(position.x, position.y)
 	end
@@ -1581,21 +1633,9 @@ local function mapCameraChecks()
 	check(left >= -1 and right <= REAL.X + 1 and math.abs(pykeNow.X - pykePointer.X) < 60 and near(pykeNow.Y, pykePointer.Y, 1),
 		`zooming in at Pyke, on Westeros's west coast, keeps the whole frame on screen and Pyke near the pointer ({string.format("%.0f", pykeNow.X - pykePointer.X)} px off)`)
 
-	-- FitMode "fill": the frame covers the map area; the whole-map view is still political, and
-	-- the Close level can still be reached.
-	MapConfig.View.FitMode = "fill"
-	sizeOverrides[mapRoot] = roblox.Vector2.new(1188, 662)
-	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
-	click(findByText("[ ]", "TextButton"))
-	settle()
-	left, top, right, bottom = frameEdges()
-	check(near(canvasZoom(), 1188 / (bounds.maxX - bounds.minX) * MapConfig.View.FitMargin, ZOOM_EPS) and near(left, 0, 1) and near(right, 1188, 1) and top < 0 and bottom > 662
-		and MapController.zoomLevel() == "political" and MapController.blend() == 0 and fills.Visible and not detailFills.Visible,
-		"with FitMode \"fill\" the whole-map view covers the map area and is still the political map")
 	MapController.focusProvince("harrenhal", 1000)
 	settle()
-	check(MapController.zoomLevel() == "close", "and zoomed in fully it reaches the Close level")
-	MapConfig.View.FitMode = "height"
+	check(MapController.zoomLevel() == "close", "zoomed in fully the map reaches the Close level")
 	sizeOverrides[mapRoot] = nil
 	mapRoot:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 
@@ -1798,7 +1838,7 @@ local function mapCameraChecks()
 	local camera = MapConfig.Camera
 	check(1 < levels.BlendStart and levels.BlendStart < levels.BlendEnd and levels.BlendEnd <= levels.Atlas and levels.Atlas < levels.Notable
 		and levels.Notable < levels.Close and levels.BlendSteps >= 1 and levels.BorderSwitch >= 0 and levels.BorderSwitch <= 1
-		and camera.StartZoom >= levels.BlendEnd and camera.FocusZoom >= levels.BlendEnd, "the zoom thresholds are in order, and the start and focus views show the duchies")
+		and camera.StartZoom <= levels.BlendStart and camera.FocusZoom >= levels.BlendEnd, "the zoom thresholds are in order: the start shows the realms, a focus the duchies")
 	local rank = { political = 1, blend = 2, atlas = 3, close = 4 }
 	local previousBlend, previousRank, ordered = -1, 0, true
 	for step = 0, 1000 do

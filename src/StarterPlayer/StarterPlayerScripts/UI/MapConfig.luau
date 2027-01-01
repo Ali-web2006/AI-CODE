@@ -5,16 +5,17 @@
 	Presentation only: nothing here changes the game itself.
 
 	Units. Positions are map units: the map is 1000 units wide and 1900 tall (x to the right, y
-	down). A zoom in pixels is screen pixels per map unit on the 1280 x 720 design layout. The
-	whole-map view there is a zoom of about 0.35 (Westeros, 1900 units tall, in a map area 662
-	pixels tall), so a zoom of 1.0 is about three times closer.
+	down). A zoom in pixels is screen pixels per map unit on the 1280 x 720 design layout.
 
-	Two kinds of zoom numbers. The zoom levels (Zoom) and the zooms of the first view and of a
-	flight to a province (Camera) count from the whole-map view instead: 2.3 means "zoomed in 2.3
-	times from the whole-map view". So the whole-map view is always the political map, on any
-	screen and with either FitMode. The other zooms (MaxZoom, and the location zooms
-	under Political look) are about how big things are on screen, so they are in pixels per map
-	unit.
+	Two views. The wide view fills the map area's width: the map opens on it. All of Westeros is the
+	view that fits the frame's height instead (the [ ] button switches between them, and the map
+	never zooms out past it). On the design layout's game screen the wide view is a zoom of about
+	0.87 pixels per map unit, about two and a half times closer than all of Westeros.
+
+	Two kinds of zoom numbers. The zoom levels (Zoom), the zooms of the first view and of a flight
+	to a province (Camera) and the castle zooms (under Political look) count from the wide view:
+	1.5 means "zoomed in 1.5 times from the wide view". So the wide view looks the same on any
+	screen. MaxZoom is about how big things are on screen, so it is in pixels per map unit.
 
 	How to tune it. Every number below can be changed; the comment above it says what it does.
 	Run ./scripts/verify.sh afterwards: it checks that the zoom levels are still in order, that
@@ -38,7 +39,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 
-export type FitMode = "height" | "fill"
 export type ZoomLevel = "political" | "blend" | "atlas" | "close"
 export type Stroke = { color: Color3, thickness: number }
 export type Shift = { toward: Color3, amount: number }
@@ -58,20 +58,14 @@ MapConfig.View = {
 	-- frame is narrower than the map area (the sides of the whole-map view, Westeros being tall
 	-- and narrow), you can slide it sideways, but never off the screen.
 	Bounds = { minX = 65, minY = 0, maxX = 1000, maxY = 1900 },
-	-- "height": the whole-map view fits the frame's full height into the map area: all of
-	-- Westeros, top to bottom. Westeros is about half as wide as it is tall and the map area is
-	-- wider than tall, so there is sea on both sides. "fill": the frame covers the whole map
-	-- area: Westeros fills its width as well and runs off the top and bottom; drag to see the
-	-- rest. The zoom levels count from the whole-map view, so it is political in both modes.
-	FitMode = "height" :: FitMode,
-	-- Share of the map area the frame fills in the whole-map view (1 = all of it).
+	-- Share of the map area the frame fills, in both views (1 = all of it).
 	FitMargin = 1.0,
-	-- How far out the map zooms, as a multiple of the whole-map view (1 = not past it).
+	-- How far out the map zooms, as a multiple of the view of all Westeros (1 = not past it).
 	MinZoomFactor = 1.0,
-	-- How far in the map zooms, in pixels per map unit (about 11 times the whole-map view on the
-	-- design layout). Where the Close zoom level lies further in (a very tall screen, or "fill"
-	-- on a wide one), the map zooms in as far as Close instead.
-	MaxZoom = 4.0,
+	-- How far in the map zooms, in pixels per map unit: under the zoom at which a land tile would
+	-- outgrow Roblox's 1024-pixel limit for a sharp 3D view (about 3.7). Where the Close zoom level
+	-- lies further in (a very wide screen), the map zooms in as far as Close instead.
+	MaxZoom = 3.6,
 }
 
 -- Land tiles ---------------------------------------------------------------------------------------
@@ -88,8 +82,7 @@ MapConfig.Tiles = { columns = 4, rows = 7, overlap = 3 }
 -- Zoom levels --------------------------------------------------------------------------------------
 
 MapConfig.Zoom = {
-	-- Every level is a multiple of the whole-map view's zoom: 1 = the whole map, 2 = twice as
-	-- close. (On the design layout, 1.25 is a zoom of 0.44 pixels per map unit.)
+	-- Every level is a multiple of the wide view's zoom: 1 = the map fills the width.
 	-- Below BlendStart each great realm is one solid colour with its name. From BlendStart to
 	-- BlendEnd the names fade, and at BorderSwitch the duchies (the provinces) replace the realms.
 	BlendStart = 1.25,
@@ -101,9 +94,9 @@ MapConfig.Zoom = {
 	-- upgrade).
 	Atlas = 1.6,
 	-- From Notable: the next rank of settlements (Part C).
-	Notable = 5.2,
+	Notable = 2.2,
 	-- From Close: every settlement and its name (Part C).
-	Close = 7.5,
+	Close = 2.6,
 	-- Realm names fade out across the blend zone in this many steps, so a smooth zoom does not
 	-- rewrite them on every frame.
 	BlendSteps = 20,
@@ -123,11 +116,10 @@ MapConfig.Camera = {
 	-- Seconds of a flight to a province, to an army or to the whole-map view (the [ ] button).
 	FlyTime = 0.45,
 	-- A flight to a province or an army chosen in a panel zooms in to at least this, as a
-	-- multiple of the whole-map view (past Zoom.BlendEnd, so it shows the duchies).
-	FocusZoom = 2.2,
-	-- The zoom of the first view of a campaign, centred on the house seat, as a multiple of the
-	-- whole-map view (duchies).
-	StartZoom = 2.15,
+	-- multiple of the wide view (past Zoom.BlendEnd, so it shows the duchies).
+	FocusZoom = 1.7,
+	-- The zoom of the first view of a campaign, centred on the house seat: the wide view.
+	StartZoom = 1.0,
 	-- A press that moves the pointer at least this many pixels is a drag, not a click.
 	ClickSlop = 4,
 }
@@ -197,9 +189,10 @@ MapConfig.FeatureTextUnits = 30
 MapConfig.FeatureTextMin = 11
 MapConfig.FeatureTextMax = 18
 
--- Locations: icons appear from LocationIconZoom, their small labels from LocationLabelZoom.
-MapConfig.LocationIconZoom = 0.45
-MapConfig.LocationLabelZoom = 0.75
+-- Locations, as multiples of the wide view: icons from just under it (so none when all of
+-- Westeros shows), their small labels with the duchies (so the wide view stays uncluttered).
+MapConfig.LocationIconZoom = 0.9
+MapConfig.LocationLabelZoom = 1.45
 MapConfig.IconSize = 14
 MapConfig.LocationTextSize = 12
 

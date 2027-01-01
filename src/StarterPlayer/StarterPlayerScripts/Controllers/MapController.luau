@@ -31,7 +31,7 @@
 	Whose colour. A province shows its own region's realm colour while the region's great house or
 	one of its vassals (HouseDefinitions.liege) holds it, else the colour of the realm that took it.
 
-	Zoom levels (MapConfig.Zoom, multiples of the whole-map view's zoom). Realms below BlendStart.
+	Zoom levels (MapConfig.Zoom, multiples of the wide view's zoom). Realms below BlendStart.
 	Across the blend zone (BlendStart to BlendEnd) the realm names fade; once the zoom passes
 	Zoom.BorderSwitch of the way, the duchies' colours, names and borders replace the realms' at
 	once, and hovering lights up one duchy (zoomed out it outlines the realm). The colours do not
@@ -40,11 +40,12 @@
 	upgrade). This applies in the houses and terrain modes only: the data modes (realm, relations, wealth,
 	military) keep their colours at every zoom and always show duchy borders.
 
-	Camera. The view is framed by MapConfig.View.Bounds: the whole-map view fits the frame to the
-	map area, the zoom never goes below it, and the view never pans out of the frame. On an axis
-	where the frame is larger than the map area the view stays inside the frame; where it is
-	smaller (the sides of the whole-map view), the frame stays wholly on screen but may slide.
-	Flights (fitToView, focusProvince, focusStart, focusArmy and the + / - / [ ] buttons) are
+	Camera. The view is framed by MapConfig.View.Bounds. The wide view fills the map area's width
+	and is what the map opens on; the [ ] button switches between it and all of Westeros, which is
+	as far out as the zoom goes. The view never pans out of the frame: on an axis where the frame is
+	larger than the map area the view stays inside the frame; where it is smaller (the sides of all
+	of Westeros), the frame stays wholly on screen but may slide.
+	Flights (showWide, toggleView, focusProvince, focusStart, focusArmy and the + / - buttons) are
 	eased, and the mouse wheel zooms smoothly towards the pointer; both run on RenderStepped,
 	connected only while the camera moves. A press on the map, a pinch, a new wheel notch or a new
 	flight stops the running motion, while dragging during a wheel glide carries the glide along.
@@ -199,6 +200,8 @@ local wheelAnchor = Vector2.zero -- container-local point the wheel zooms about
 local wheelPoint = Vector2.zero -- the map point kept under it
 local cameraConnection: RBXScriptConnection? = nil
 local lastSize = Vector2.zero -- map area size (virtual px) the view was last laid out for
+local lastWide, lastWhole = 0, 0 -- the two views' zooms at that size
+local wideCentre: Vector2? = nil -- where the wide view was when [ ] showed all of Westeros
 
 -- Helpers ----------------------------------------------------------------------------------------
 
@@ -593,26 +596,25 @@ local function viewSize(): Vector2
 	return container.AbsoluteSize / options.getScale()
 end
 
--- The zoom of the whole-map view (MapConfig.View): the frame's height fits the map area, or in
--- the "fill" mode the frame covers the map area.
-local function fitZoom(): number
-	local size = viewSize()
-	local view = MapConfig.View
-	local bounds = view.Bounds
-	local fit = size.Y / (bounds.maxY - bounds.minY) * view.FitMargin
-	if view.FitMode == "fill" then
-		fit = math.max(fit, size.X / (bounds.maxX - bounds.minX) * view.FitMargin)
-	end
-	return math.max(fit, ZOOM_FLOOR)
+-- The zoom that shows all of Westeros: the frame's height fits the map area (MapConfig.View).
+local function wholeZoom(): number
+	local bounds = MapConfig.View.Bounds
+	return math.max(viewSize().Y / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_FLOOR)
 end
 
--- The zoom as a multiple of the whole-map view's, the unit of the zoom levels (MapConfig.Zoom).
+-- The wide view's zoom: the frame fills the map area's width (on a tall screen, its height).
+local function wideZoom(): number
+	local bounds = MapConfig.View.Bounds
+	return math.max(viewSize().X / (bounds.maxX - bounds.minX) * MapConfig.View.FitMargin, wholeZoom())
+end
+
+-- The zoom as a multiple of the wide view's, the unit of the zoom levels (MapConfig.Zoom).
 local function relativeZoom(): number
 	local size = viewSize()
 	if size.X <= 0 or size.Y <= 0 then
-		return 1 -- no map area yet: count the view as the whole map
+		return 1 -- no map area yet: count the view as the wide view
 	end
-	return zoom / fitZoom()
+	return zoom / wideZoom()
 end
 
 -- Zoom levels ------------------------------------------------------------------------------------
@@ -694,8 +696,8 @@ local function styleForZoom()
 	for _, entry in featureLabels do
 		entry.label.TextSize = featureText
 	end
-	local showIcons = zoom >= MapConfig.LocationIconZoom
-	local showLabels = zoom >= MapConfig.LocationLabelZoom
+	local showIcons = relativeZoom() >= MapConfig.LocationIconZoom
+	local showLabels = relativeZoom() >= MapConfig.LocationLabelZoom
 	for _, node in locations do
 		node.button.Visible = showIcons
 		node.label.Visible = showLabels and not (detailed and node.repeatsDuchy)
@@ -724,12 +726,12 @@ end
 -- View transform ---------------------------------------------------------------------------------
 
 local function minZoom(): number
-	return math.max(fitZoom() * MapConfig.View.MinZoomFactor, ZOOM_FLOOR)
+	return math.max(wholeZoom() * MapConfig.View.MinZoomFactor, ZOOM_FLOOR)
 end
 
 -- View.MaxZoom, or further in where the Close zoom level lies beyond it, so it can be reached.
 local function maxZoom(): number
-	return math.max(MapConfig.View.MaxZoom, fitZoom() * MapConfig.Zoom.Close, minZoom())
+	return math.max(MapConfig.View.MaxZoom, wideZoom() * MapConfig.Zoom.Close, minZoom())
 end
 
 --[[
@@ -923,25 +925,41 @@ local function zoomStep(direction: number)
 end
 
 -- The map area changed size (the panel was hidden or shown, the window resized): the map point
--- in the middle stays there at the same zoom, unless that zoom is now below the whole-map view.
+-- in the middle stays there. The wide view stays wide and all of Westeros stays whole; any other
+-- zoom is kept, unless it is now below the view of all Westeros.
 local function onResize()
 	local size = viewSize()
 	local previous = lastSize
-	lastSize = size
-	if previous.X <= 0 or previous.Y <= 0 or zoom < minZoom() then
-		setView(boundsCentre(), fitZoom())
+	local wasWide = math.abs(zoom - lastWide) < 1e-6
+	local wasWhole = math.abs(zoom - lastWhole) < 1e-6
+	lastSize, lastWide, lastWhole = size, wideZoom(), wholeZoom()
+	if previous.X <= 0 or previous.Y <= 0 then
+		setView(boundsCentre(), wideZoom())
 		return
 	end
-	setView((previous / 2 - offset) / zoom, zoom)
+	local middle = (previous / 2 - offset) / zoom
+	setView(middle, if wasWide then wideZoom() elseif wasWhole then wholeZoom() else math.max(zoom, minZoom()))
 end
 
-function MapController.fitToView()
-	flyTo(boundsCentre(), fitZoom(), MapConfig.Camera.FlyTime)
+-- Flies to the wide view, centred on `point` (else on Westeros).
+function MapController.showWide(point: Vector2?)
+	flyTo(point or boundsCentre(), wideZoom(), MapConfig.Camera.FlyTime)
+end
+
+-- The [ ] button: all of Westeros at once, and again to go back to the wide view where it was.
+function MapController.toggleView()
+	local current = flight
+	if (if current then current.toZoom else zoom) <= wholeZoom() * 1.001 then
+		MapController.showWide(wideCentre)
+	else
+		wideCentre = viewCentre()
+		flyTo(boundsCentre(), wholeZoom(), MapConfig.Camera.FlyTime)
+	end
 end
 
 -- Flies to a map point, zooming in to at least Camera.FocusZoom unless a zoom is given.
 local function focusPoint(point: Vector2, targetZoom: number?)
-	flyTo(point, targetZoom or math.max(zoom, MapConfig.Camera.FocusZoom * fitZoom()), MapConfig.Camera.FlyTime)
+	flyTo(point, targetZoom or math.max(zoom, MapConfig.Camera.FocusZoom * wideZoom()), MapConfig.Camera.FlyTime)
 end
 
 -- Flies to a province; `targetZoom` is in pixels per map unit.
@@ -955,7 +973,7 @@ end
 
 -- The first view of a campaign: a flight to the house seat at Camera.StartZoom.
 function MapController.focusStart(provinceId: string)
-	MapController.focusProvince(provinceId, MapConfig.Camera.StartZoom * fitZoom())
+	MapController.focusProvince(provinceId, MapConfig.Camera.StartZoom * wideZoom())
 end
 
 -- Centres the view on an army (where it is today, also on the road).
@@ -1706,8 +1724,8 @@ local function buildOverlay()
 	zoomButton("-", "Zoom out", 2, function()
 		zoomStep(-1)
 	end)
-	zoomButton("[ ]", "Show the whole map", 3, function()
-		MapController.fitToView()
+	zoomButton("[ ]", "All of Westeros, or back to the wide view", 3, function()
+		MapController.toggleView()
 	end)
 end
 
@@ -1813,9 +1831,9 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 
 	container:GetPropertyChangedSignal("AbsoluteSize"):Connect(onResize)
 	MapController.setMode("houses")
-	-- The whole-map view, at once.
-	lastSize = viewSize()
-	flyTo(boundsCentre(), fitZoom(), 0)
+	-- The wide view, at once.
+	lastSize, lastWide, lastWhole = viewSize(), wideZoom(), wholeZoom()
+	flyTo(boundsCentre(), wideZoom(), 0)
 end
 
 function MapController.setMode(newMode: MapMode)
