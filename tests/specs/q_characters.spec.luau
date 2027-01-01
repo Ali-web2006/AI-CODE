@@ -42,6 +42,30 @@ return function(t)
 		expect.equal(look.hairColor, "gold")
 	end)
 
+	t.test("three lords are real avatars, every item listed with its maker", function()
+		local CharacterAvatars = t.vr.require("ReplicatedStorage.Shared.Data.Characters.CharacterAvatars")
+		local names = {}
+		for characterId in CharacterAvatars.Characters do
+			table.insert(names, characterId)
+		end
+		table.sort(names)
+		expect.equal(table.concat(names, ","), "cersei_lannister,eddard_stark,robert_baratheon")
+		local CLOTHES = { Shirt = true, Sweater = true, Jacket = true, Pants = true, DressSkirt = true, Shorts = true }
+		for characterId, avatar in CharacterAvatars.Characters do
+			local hair, beard, clothes = 0, 0, 0
+			for _, item in avatar.items do
+				assert(item.id > 0 and item.id % 1 == 0, `{characterId}: '{item.name}' has no real item id`)
+				assert(item.name ~= "" and item.creator ~= "", `{characterId}: item {item.id} lacks its name or maker`)
+				hair += if item.kind == "Hair" then 1 else 0
+				beard += if item.beard then 1 else 0
+				clothes += if CLOTHES[item.kind] then 1 else 0
+			end
+			expect.equal(hair >= 1, true)
+			expect.equal(beard > 0, CharacterLooks[characterId].beard ~= "none")
+			assert(clothes >= 1, `{characterId} needs layered clothing`)
+		end
+	end)
+
 	t.test("difficulty is as designed and follows starting income", function()
 		local wanted = {
 			easy = { "tyrell", "lannister", "baratheon" },

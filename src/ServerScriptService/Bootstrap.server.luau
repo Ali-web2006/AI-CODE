@@ -18,6 +18,7 @@ local RunService = game:GetService("RunService")
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local Diagnostics = require(script.Parent.Simulation.Diagnostics)
 local CampaignHost = require(script.Parent.App.CampaignHost)
+local AvatarService = require(script.Parent.Services.AvatarService)
 local CampaignService = require(script.Parent.Services.CampaignService)
 local PersistenceService = require(script.Parent.Services.PersistenceService)
 local RemoteService = require(script.Parent.Services.RemoteService)
@@ -59,5 +60,6 @@ local host = CampaignHost.new({
 
 local remotes = RemoteService.start(host)
 CampaignService.start(host, remotes)
+AvatarService.start()
 
 diagnostics:info("Bootstrap", `server ready ({environment}, storage: {persistence.status.backendName})`)

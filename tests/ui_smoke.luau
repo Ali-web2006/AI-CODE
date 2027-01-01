@@ -130,6 +130,36 @@ function methods.FindFirstChildOfClass(self, className)
 	local child = reals[self]:FindFirstChildOfClass(className)
 	return child and wrap(child)
 end
+function methods.Clone(self)
+	return wrap(reals[self]:Clone())
+end
+-- Moves every part so that the model's PrimaryPart ends up at `target`.
+function methods.PivotTo(self, target)
+	local model = reals[self]
+	local pivot = model.PrimaryPart.CFrame
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CFrame = target * pivot:ToObjectSpace(part.CFrame)
+		end
+	end
+end
+local accessories = setmetatable({}, { __mode = "k" })
+function methods.SetAccessories(self, list, includeRigid)
+	assert(reals[self].ClassName == "HumanoidDescription" and includeRigid, "SetAccessories")
+	for _, entry in list do
+		assert(type(entry.AssetId) == "number" and typeof(entry.AccessoryType) == "EnumItem", "accessory entry")
+	end
+	accessories[self] = list
+end
+local playing = setmetatable({}, { __mode = "k" }) -- animator -> the animation id it loops
+function methods.LoadAnimation(self, animation)
+	local animator, id = self, animation.AnimationId
+	local track = { Looped = false }
+	function track:Play()
+		playing[animator] = if self.Looped then id else nil
+	end
+	return track
+end
 function methods.GetChildren(self)
 	local list = {}
 	for _, child in reals[self]:GetChildren() do
@@ -253,6 +283,7 @@ local ShimInstance = {
 
 -- Fake engine services -------------------------------------------------------------------------
 
+local describedAvatars = {}
 local playerGui = wrap(roblox.Instance.new("Folder"))
 playerGui.Name = "PlayerGui"
 local camera = { ViewportSize = VIEWPORT }
@@ -271,6 +302,23 @@ local services = {
 				return playerGui
 			end,
 		},
+		-- Stands for the avatar service of Roblox: a rig with a root and a head.
+		CreateHumanoidModelFromDescriptionAsync = function(_, description, rigType)
+			assert(rigType == roblox.Enum.HumanoidRigType.R15, "avatars are R15")
+			table.insert(describedAvatars, description)
+			local rig = roblox.Instance.new("Model")
+			for _, spec in { { "HumanoidRootPart", 3 }, { "Head", 4.5 } } do
+				local part = roblox.Instance.new("Part")
+				part.Name = spec[1]
+				part.Size = roblox.Vector3.new(2, 2, 1)
+				part.CFrame = roblox.CFrame.new(7, spec[2], 7)
+				part.Parent = rig
+			end
+			local humanoid = roblox.Instance.new("Humanoid")
+			humanoid.HipHeight = 2
+			humanoid.Parent = rig
+			return wrap(rig)
+		end,
 	},
 	UserInputService = {
 		InputBegan = newSignal(),
@@ -453,6 +501,7 @@ for _, spec in { { "RemoteFunction", Protocol.Remotes.Command }, { "RemoteFuncti
 	remote.Parent = net
 end
 net.Parent = place:GetService("ReplicatedStorage")
+requirePath("ServerScriptService.Services.AvatarService").start() -- as Bootstrap does
 
 local function networkCopy(value)
 	return serde.decode("json", serde.encode("json", value))
@@ -2115,6 +2164,70 @@ local function landCoverChecks()
 end
 landCoverChecks()
 
+-- The three real avatars --------------------------------------------------------------------------
+local function avatarChecks()
+	local CharacterAvatars = requirePath("ReplicatedStorage.Shared.Data.Characters.CharacterAvatars")
+	local CharacterFigure = requirePath("StarterPlayer.StarterPlayerScripts.UI.CharacterFigure")
+	local now = store.campaign.clock.date
+	local folder = wrap(place:GetService("ReplicatedStorage")):FindFirstChild("CharacterAvatars")
+	local built = 0
+	for characterId in CharacterAvatars.Characters do
+		built += if folder:FindFirstChild(characterId) then 1 else 0
+	end
+	check(built == 3 and #describedAvatars == 3, `the server builds the three R15 avatars ({built})`)
+	local matching = 0
+	for _, avatar in CharacterAvatars.Characters do
+		for _, description in describedAvatars do
+			local worn = accessories[description]
+			if worn and math.abs(description.HeightScale - avatar.scales.height) < 1e-4 then
+				local ids, wanted = {}, {}
+				for _, entry in worn do
+					table.insert(ids, entry.AssetId)
+				end
+				for _, item in avatar.items do
+					if not CharacterAvatars.BodyParts[item.kind] then
+						table.insert(wanted, item.id)
+					end
+				end
+				table.sort(ids)
+				table.sort(wanted)
+				if table.concat(ids, ",") == table.concat(wanted, ",") then
+					matching += 1
+					break
+				end
+			end
+		end
+	end
+	check(matching == 3, "each wearing exactly the listed items at the listed height")
+
+	-- One that the server has not built yet.
+	local eddard = folder:FindFirstChild("eddard_stark")
+	eddard.Parent = nil
+	local early = CharacterFigure.view(store:character("eddard_stark"), now, {})
+	local scene = early:FindFirstChild("Scene", true)
+	check(early.Name == "Figure_eddard_stark" and early:FindFirstChild("Sigil_stark") ~= nil and scene ~= nil,
+		"while an avatar is on its way the house crest is shown")
+	eddard.Parent = folder
+	folder.ChildAdded:Fire(eddard)
+	local avatarModel = scene:FindFirstChildOfClass("WorldModel"):FindFirstChild("eddard_stark")
+	check(avatarModel ~= nil and early:FindFirstChild("Sigil_stark") == nil, "and when it arrives it takes the crest's place")
+	if avatarModel then
+		local root = avatarModel:FindFirstChild("HumanoidRootPart")
+		local head = avatarModel:FindFirstChild("Head")
+		check(root.Anchored and math.abs(root.CFrame.Position.Y - 3) < 1e-3 and math.abs(root.CFrame.Position.X) < 1e-3,
+			"standing with its feet on the origin")
+		check(math.abs(head.CFrame.Position.Y - 4.5) < 1e-3, "in one piece")
+		local animator = avatarModel:FindFirstChildOfClass("Humanoid"):FindFirstChildOfClass("Animator")
+		check(animator ~= nil and playing[animator] == CharacterAvatars.IdleAnimation, "looping the natural standing animation")
+	end
+	local late = CharacterFigure.view(store:character("cersei_lannister"), now, {})
+	check(late:FindFirstChild("Sigil_lannister") == nil and late:FindFirstChild("cersei_lannister", true) ~= nil,
+		"an avatar already built is shown at once")
+	local block = CharacterFigure.view(store:character("tywin_lannister"), now, {})
+	check(block:FindFirstChild("Torso", true) ~= nil and block:FindFirstChild("Sigil_lannister") == nil, "everyone else keeps the block figure")
+end
+avatarChecks()
+
 -- The lords' 3D figures ---------------------------------------------------------------------------
 local function figureChecks()
 	local CharacterFigure = requirePath("StarterPlayer.StarterPlayerScripts.UI.CharacterFigure")
@@ -2128,7 +2241,8 @@ local function figureChecks()
 			whole = whole and model:FindFirstChild(name) ~= nil
 		end
 		local view = CharacterFigure.view(character, now, {})
-		if whole and view.ClassName == "ViewportFrame" and view.Name == `Figure_{characterId}` then
+		local shows = view:FindFirstChildOfClass("ViewportFrame") ~= nil
+		if whole and shows and view.Name == `Figure_{characterId}` then
 			built += 1
 		else
 			table.insert(broken, characterId)
@@ -2156,7 +2270,7 @@ local function figureChecks()
 		"only side-whiskers, one on each cheek")
 	local errorsBefore = #handlerErrors
 	local fallback = CharacterFigure.view({ id = "nobody", houseId = "stark" }, now, {})
-	check(fallback.Name == "Sigil_stark", "a figure that cannot be built shows the house crest instead")
+	check(fallback:FindFirstChild("Sigil_stark") ~= nil, "a figure that cannot be built shows the house crest instead")
 	check(#handlerErrors == errorsBefore + 1, "and says so in the output")
 	table.remove(handlerErrors)
 end

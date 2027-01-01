@@ -1,15 +1,16 @@
 --!strict
 --[[
-	CharacterFigure — a character as a 3D figure: plain Roblox parts (the classic head mesh on a
-	blocky body), shaped by age, sex and CharacterLooks, and dressed in the house colours. No avatar
-	assets, textures or meshes beyond the engine's own head.
+	CharacterFigure — a character as a 3D figure. The characters in CharacterAvatars are real R15
+	avatars, built by the server. The rest are plain Roblox parts (the classic head mesh on a blocky
+	body), shaped by age, sex and CharacterLooks, and dressed in the house colours.
 
-	The figure stands with its feet on the origin, facing -Z. `view` shows it in a ViewportFrame,
-	and shows the house crest instead if the figure cannot be built.
+	A figure stands with its feet on the origin, facing -Z. `view` shows it in a ViewportFrame and
+	`place` stands it in one of yours; both show the house crest while there is nothing to show.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local CharacterAvatars = require(ReplicatedStorage.Shared.Data.Characters.CharacterAvatars)
 local CharacterLooks = require(ReplicatedStorage.Shared.Data.Characters.CharacterLooks)
 local CharacterRules = require(ReplicatedStorage.Shared.Rules.CharacterRules)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
@@ -25,12 +26,6 @@ local FIELD_OF_VIEW = 30
 CharacterFigure.CameraPosition = Vector3.new(0, 3.3, -12)
 CharacterFigure.CameraTarget = Vector3.new(0, 2.75, 0)
 
-local SKIN: { [string]: Color3 } = {
-	pale = Color3.fromRGB(241, 214, 196),
-	fair = Color3.fromRGB(229, 188, 155),
-	tan = Color3.fromRGB(196, 149, 112),
-	olive = Color3.fromRGB(181, 137, 96),
-}
 local HAIR: { [string]: Color3 } = {
 	black = Color3.fromRGB(27, 23, 22),
 	dark_brown = Color3.fromRGB(58, 39, 28),
@@ -77,7 +72,9 @@ function CharacterFigure.model(character: { [string]: any }, now: GameTypes.Date
 	local female = character.sex == "female"
 	local width = WIDTH[look.build] * (if female then 0.9 else 1)
 	local depth = if look.build == "heavy" then 1.3 else 1
-	local skin, hairColor = SKIN[look.skin], HAIR[look.hairColor]
+	local rgb = CharacterAvatars.SkinTones[look.skin]
+	local skin = Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+	local hairColor = HAIR[look.hairColor]
 
 	local model = Instance.new("Model")
 	model.Name = character.id
@@ -185,27 +182,85 @@ function CharacterFigure.stage(viewport: ViewportFrame, position: Vector3, targe
 	viewport.CurrentCamera = camera
 end
 
--- The figure in a ViewportFrame named `Figure_<id>`; `props` are its GUI properties.
-function CharacterFigure.view(character: { [string]: any }, now: GameTypes.Date, props: { [string]: any }): GuiObject
-	local ok, result = pcall(CharacterFigure.model, character, now)
-	if not ok then
-		warn(`[IronThrone][UI] figure of '{character.id}' could not be built: {result}`)
-		local size = props.Size or UDim2.fromScale(1, 1)
-		local crest = SigilView.new(character.houseId, { size = size, parent = props.Parent })
-		for key, value in props do
-			if key ~= "Parent" and key ~= "Size" then
-				(crest :: any)[key] = value
+-- Runs `use` with a copy of the character's avatar, now or when the server has built it.
+local function whenBuilt(characterId: string, use: (Model) -> ())
+	local folder = ReplicatedStorage:WaitForChild("CharacterAvatars")
+	local built = folder:FindFirstChild(characterId)
+	if built then
+		use(built:Clone() :: Model)
+		return
+	end
+	local connection: RBXScriptConnection? = nil
+	connection = folder.ChildAdded:Connect(function(child)
+		if child.Name == characterId then
+			if connection then
+				connection:Disconnect()
 			end
+			use(child:Clone() :: Model)
 		end
-		return crest
+	end)
+end
+
+-- Stands an avatar on the origin, facing -Z, and lets it breathe.
+local function standAvatar(model: Model, world: WorldModel)
+	local root = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = model:FindFirstChildOfClass("Humanoid") :: Humanoid?
+	if root and humanoid then
+		root.Anchored = true
+		model.PrimaryPart = root
+		model:PivotTo(CFrame.new(0, humanoid.HipHeight + root.Size.Y / 2, 0))
 	end
-	local viewport = UI.create("ViewportFrame", { Name = `Figure_{character.id}`, BackgroundTransparency = 1, BorderSizePixel = 0 }) :: ViewportFrame
+	model.Parent = world -- joints and animation need a WorldModel
+	if humanoid then
+		local animator = humanoid:FindFirstChildOfClass("Animator") or UI.create("Animator", { Parent = humanoid }) :: Animator
+		local animation = UI.create("Animation", { AnimationId = CharacterAvatars.IdleAnimation }) :: Animation
+		local ok, track = pcall(function()
+			return (animator :: Animator):LoadAnimation(animation)
+		end)
+		if ok then
+			track.Looped = true
+			track:Play()
+		end
+	end
+end
+
+-- Stands the character's figure in `viewport`. While an avatar is on its way, or if a figure cannot
+-- be built, the house crest is shown instead, made with the `crest` options of SigilView.
+function CharacterFigure.place(viewport: ViewportFrame, character: { [string]: any }, now: GameTypes.Date, crest: { [string]: any }): GuiObject?
+	if CharacterAvatars.Characters[character.id] then
+		local world = UI.create("WorldModel", { Name = "Avatar", Parent = viewport }) :: WorldModel
+		local waiting: GuiObject? = SigilView.new(character.houseId, crest)
+		whenBuilt(character.id, function(model)
+			if world.Parent == nil then
+				return -- the screen has moved on
+			end
+			if waiting then
+				waiting:Destroy()
+				waiting = nil
+			end
+			standAvatar(model, world)
+		end)
+		return waiting
+	end
+	local ok, result = pcall(CharacterFigure.model, character, now)
+	if ok then
+		result.Parent = viewport
+		return nil
+	end
+	warn(`[IronThrone][UI] figure of '{character.id}' could not be built: {result}`)
+	return SigilView.new(character.houseId, crest)
+end
+
+-- The figure in its own view named `Figure_<id>`; `props` are its GUI properties.
+function CharacterFigure.view(character: { [string]: any }, now: GameTypes.Date, props: { [string]: any }): GuiObject
+	local frame = UI.create("Frame", { Name = `Figure_{character.id}`, BackgroundTransparency = 1, BorderSizePixel = 0 }) :: Frame
+	local viewport = UI.create("ViewportFrame", { Name = "Scene", BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = frame }) :: ViewportFrame
 	CharacterFigure.stage(viewport, CharacterFigure.CameraPosition, CharacterFigure.CameraTarget, FIELD_OF_VIEW)
-	result.Parent = viewport
+	CharacterFigure.place(viewport, character, now, { size = UDim2.fromScale(1, 1), parent = frame })
 	for key, value in props do
-		(viewport :: any)[key] = value
+		(frame :: any)[key] = value
 	end
-	return viewport
+	return frame
 end
 
 return CharacterFigure
