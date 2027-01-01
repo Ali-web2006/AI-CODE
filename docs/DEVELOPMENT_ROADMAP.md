@@ -29,7 +29,11 @@ the world feel alive; it needs things to do that matter.
 | M12 | Content, multiplayer, optimisation | all | Phases 9, 10 | Planned |
 
 The two-level political map you sent references for (solid realms zoomed out, named duchies
-zoomed in) is implemented on the current shapes; M3 redraws the shapes underneath it.
+zoomed in) is implemented on the current shapes.
+
+**Director's decisions, 1 January 2027.** The map keeps Westeros's shape as in the lore: the
+coastline and outline are not redrawn, and any duchy or border work stays inside them. The game is
+free to play; money comes only from cosmetics and game passes.
 
 Still owed to it when rebellions arrive (the war milestones): vassals are fixed in
 `HouseDefinitions.liege`, so a vassal in revolt cannot yet show as its own colour. `liege` then
@@ -40,8 +44,8 @@ has to become campaign state.
 home screen, character pages with 3D figures, New game and the wide map view. All 52
 characters are R15 avatars (rulers accepted by the director; the family, batch 2, to be checked in
 Studio).
-The design's later steps, in its order: a 3D test of Winterfell and Sunspear; a duchy chart and a
-redrawn map of about 60 duchies; 3D Westeros with castles; marriage, children, death and heirs;
+The design's later steps, in its order: a 3D test of Winterfell and Sunspear; a duchy chart and
+about 60 duchies inside the current outline; 3D Westeros with castles; marriage, children, death and heirs;
 loyalty between lords, then war. Their place against M3-M9 is not yet decided.
 
 Map upgrade Parts B-D (settlements, terrain art, panels) are a visual track that can run beside M4
@@ -112,8 +116,9 @@ a migration.
 occupation shown; province borders visible; one house colour table. **Files:** `MapData`,
 `generate_map.py` or a new generator, `MapController`, map tests. **Tests:** geometry against
 adjacency; ownership change redraws. **Acceptance:** no mismatched pairs; a transferred province
-changes on the default view. **Risk:** redrawing shapes changes march times, which come from map
-positions.
+changes on the default view. **Constraint:** the coastline and outline stay as they are; a mismatch
+is fixed in the march routes or the internal borders. **Risk:** moving internal borders or seats
+changes march times, which come from map positions.
 
 ## M4 War and consequences
 
