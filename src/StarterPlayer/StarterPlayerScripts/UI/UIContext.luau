@@ -37,6 +37,9 @@ export type Context = {
 	showCharacter: (characterId: string) -> (),
 	notify: (text: string, tone: string) -> (),
 	isCompact: () -> boolean,
+	-- A small or upright screen: the home screen's panel becomes a sheet along the bottom.
+	isPhone: () -> boolean,
+	screenSize: () -> Vector2, -- virtual px
 }
 
 export type Panel = {

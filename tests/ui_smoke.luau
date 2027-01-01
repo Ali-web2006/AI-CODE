@@ -252,8 +252,9 @@ local ShimInstance = {
 local playerGui = wrap(roblox.Instance.new("Folder"))
 playerGui.Name = "PlayerGui"
 local camera = { ViewportSize = VIEWPORT }
+local viewportChanged = newSignal()
 function camera:GetPropertyChangedSignal()
-	return newSignal()
+	return viewportChanged
 end
 local services = {
 	Players = {
@@ -277,8 +278,15 @@ local services = {
 		end,
 	},
 	TweenService = {
-		Create = function()
-			return { Play = function() end }
+		-- A tween arrives at once.
+		Create = function(_, instance, _info, goal)
+			return {
+				Play = function()
+					for key, value in goal do
+						instance[key] = value
+					end
+				end,
+			}
 		end,
 	},
 	StarterGui = { SetCoreGuiEnabled = function() end },
@@ -526,18 +534,48 @@ local function click(button)
 	pump()
 end
 
--- Lobby: choose House Stark.
+-- Home screen: a host with a save is shown their lord first.
 local lobby = guiRoot().Root.Lobby
-check(lobby.Visible, "lobby is shown before a house is chosen")
-local starkName = findByText("House Stark", "TextLabel")
-check(starkName ~= nil, "lobby lists House Stark")
-check(findContaining("leaves that save untouched") ~= nil, "the lobby says a new campaign leaves the older save alone")
-click(starkName.Parent)
-local lead = findByText("Lead House Stark", "TextButton")
-check(lead ~= nil, "selecting the card shows 'Lead House Stark'")
+check(lobby.Visible, "the home screen is shown before a house is chosen")
+task.wait(0)
+pump()
+local opening = lobby:FindFirstChild("Opening", true)
+check(opening.Visible and findByText("Continue", "TextButton") ~= nil and findByText("New game", "TextButton") ~= nil, "a host with a save is offered Continue and New game")
+check(opening:FindFirstChild("eddard_stark", true) ~= nil and opening:FindFirstChild("Landscape", true) ~= nil, "their lord from the save stands in his own country")
+check(findContaining("Tester (host)") ~= nil and findContaining("Last save:") ~= nil, "with the save's details and the players")
+click(findByText("Continue", "TextButton"))
+check(store:myHouseId() == "stark" and guiRoot().Root.Game.Visible, "Continue loads the save and leads its house")
+
+-- Change house: the campaign is running now, so the map table comes straight up.
+clock.now += 30
+click(findByText("Campaign", "TextButton"))
+click(findByText("Change house", "TextButton"))
+check(lobby.Visible and not opening.Visible, "back from a game, the map table")
+check(lobby:FindFirstChild("Map", true) ~= nil and guiRoot().Root.Game:FindFirstChild("Map", true) == nil, "the one map is on the home screen")
+check(lobby:FindFirstChild("MapModes", true).Visible == false, "without its map mode box")
+local Content0 = requirePath("ReplicatedStorage.Shared.Data.Content")
+local crests = 0
+for _, houseId in Content0.houseIds do
+	if lobby:FindFirstChild(`Crest_{houseId}`, true) then
+		crests += 1
+	end
+end
+check(crests == 10, `all ten crests are along the bottom ({crests})`)
+clock.now += 30
+task.wait(3.3)
+pump()
+check(findContaining("carries on the running campaign") ~= nil, "the save card says the campaign carries on")
+click(findByText("New game", "TextButton"))
+check(table.find(requestLog, Protocol.Commands.NewGame) ~= nil and findContaining("leaves that save untouched") ~= nil,
+	"New game starts again and leaves the old save alone")
+click(lobby:FindFirstChild("Crest_stark", true))
+check(findByText("House Stark", "TextLabel") ~= nil and lobby:FindFirstChild("Figure_eddard_stark", true) ~= nil, "picking a crest opens the house panel with its lord")
+local lead = findByText("Lead this house", "TextButton")
+check(lead ~= nil, "which offers to lead the house")
 click(lead)
 check(store:myHouseId() == "stark", "server confirmed the house selection")
-check(guiRoot().Root.Game.Visible and not lobby.Visible, "game screen replaced the lobby")
+check(guiRoot().Root.Game.Visible and not lobby.Visible, "game screen replaced the home screen")
+check(guiRoot().Root.Game:FindFirstChild("Map", true) ~= nil and lobby:FindFirstChild("Map", true) == nil, "and the map moved with it")
 -- The first view glides to the house seat: a flight on RenderStepped, then it lets go.
 local startSettled = renderStepped:connectedCount() == 1 and settle()
 check(findByText("House Stark", "TextLabel") ~= nil, "top bar shows the house")
@@ -1094,14 +1132,14 @@ local movesBeforeClick = countRequests(Commands.MoveArmy)
 pressLand(screenAt(moatCailin.x, moatCailin.y))
 check(countRequests(Commands.MoveArmy) == movesBeforeClick, "so is the pending move order: the next click on land gives no order")
 
--- Returning from the lobby: snapshots that arrive in the lobby never reach the map, so the session
--- change on re-entry reconciles the tokens. Stand-in: in the lobby a load removes every army.
+-- The map goes to the home screen and back: its tokens follow the game there too. Stand-in: in
+-- the lobby a load removes every army.
 local session = networkCopy(host:syncPayload(1)).session
 local inLobby = networkCopy(host:syncPayload(1))
 inLobby.session.houseId = nil
 inLobby.campaign.armies = {}
 store:applyFull(inLobby)
-check(lobby.Visible and mapRoot:FindFirstChild("Army_army_3", true) ~= nil, "in the lobby the map keeps its old tokens")
+check(lobby.Visible and mapRoot:FindFirstChild("Army_army_3", true) == nil, "the home screen's map follows the game too")
 store:applyDelta({ seq = store.seq + 1, session = session })
 check(guiRoot().Root.Game.Visible and mapRoot:FindFirstChild("Army_army_3", true) == nil, "back in the game, tokens of armies that no longer exist are gone")
 store:applyFull(networkCopy(host:syncPayload(1)))
@@ -2001,10 +2039,10 @@ if change then
 	task.wait(GameConfig.Network.SaveInfoCooldownSeconds + 0.3)
 	pump()
 	local load = findByText("Load saved campaign", "TextButton")
-	check(load ~= nil and load:GetAttribute("Enabled") == true and lobbySays("Last save:"), "the lobby still offers the save when its first read of the slot came too soon")
-	check(not lobbySays("leaves that save untouched") and lobbySays("carries on the running campaign"), "back from a game, the lobby says the campaign carries on and keeps saving")
-	click(findByText("House Lannister", "TextLabel").Parent)
-	click(findByText("Lead House Lannister", "TextButton"))
+	check(load ~= nil and load:GetAttribute("Enabled") == true and lobbySays("Last save:"), "the home screen still offers the save when its first read of the slot came too soon")
+	check(not lobbySays("leaves that save untouched") and lobbySays("carries on the running campaign"), "back from a game, it says the campaign carries on and keeps saving")
+	click(lobby:FindFirstChild("Crest_lannister", true))
+	click(findByText("Lead this house", "TextButton"))
 	check(store:myHouseId() == "lannister" and guiRoot().Root.Game.Visible, "another house can then be led")
 end
 
@@ -2101,6 +2139,110 @@ local function characterPageChecks()
 	check(shown == 52, `every character has a page ({shown}; incomplete: {table.concat(incomplete, ", ")})`)
 end
 characterPageChecks()
+
+-- The home screen ---------------------------------------------------------------------------------
+local function homeScreenChecks()
+	host:playerJoined(2, "Ser Guest")
+	host:handleRequest(2, Commands.SelectHouse, { houseId = "tyrell" })
+	pump()
+	clock.now += 30
+	click(findByText("Campaign", "TextButton") or findByText("Not saved!", "TextButton"))
+	click(findByText("Change house", "TextButton"))
+	settle()
+	local map = lobby:FindFirstChild("Map", true)
+	local function clickLand(provinceId: string)
+		local position = Content.provinces[provinceId].position
+		local press = { UserInputType = roblox.Enum.UserInputType.MouseButton1, Position = screenAt(position.x, position.y) }
+		map:FindFirstChild("DragCatcher").InputBegan:Fire(press)
+		services.UserInputService.InputEnded:Fire(press)
+		pump()
+		settle()
+	end
+	local function leadButton()
+		return findByText("Lead this house", "TextButton")
+	end
+	click(lobby:FindFirstChild("Crest_tyrell", true))
+	settle()
+	check(findContaining("Ser Guest") ~= nil and leadButton():GetAttribute("Enabled") == false, "a house another player leads names them and cannot be led")
+	clickLand("dreadfort")
+	check(findByText("House Bolton", "TextLabel") ~= nil and findByText("Hard", "TextLabel") ~= nil and leadButton():GetAttribute("Enabled") == true,
+		"clicking the Dreadfort's land picks Bolton, marked hard")
+	local dreadfort = Content.provinces.dreadfort.position
+	local panel = lobby:FindFirstChild("Panel", true)
+	check(screenAt(dreadfort.x, dreadfort.y).X < 1280 - panel.Size.X.Offset, "the map glides to the seat, clear of the panel")
+	clickLand("the_twins")
+	check(findByText("House Frey", "TextLabel") ~= nil, "and the Twins picks Frey")
+	local bolton = store:house("frey")
+	local shown = true
+	for _, text in { "Gold", "Income", "Men", "Lands" } do
+		shown = shown and findByText(text, "TextLabel") ~= nil
+	end
+	check(shown and findByText(EventText.troops(bolton.military.total), "TextLabel") ~= nil and lobby:FindFirstChild("Figure_walder_frey", true) ~= nil
+		and lobby:FindFirstChild("Relative_stevron_frey", true) ~= nil, "the panel shows the lord, family, lands, gold, income and men")
+	click(lobby:FindFirstChild("Relative_stevron_frey", true))
+	check(guiRoot():FindFirstChild("CharacterPage", true).Visible, "a relative's name opens their page from the home screen")
+	click(findByText("Close", "TextButton"))
+	map.MouseEnter:Fire()
+	local zoomBefore = canvasZoom()
+	services.UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseWheel, Position = roblox.Vector3.new(1180, 360, 1) })
+	settle()
+	check(canvasZoom() == zoomBefore, "the wheel over the panel scrolls it, not the map")
+
+	-- Nothing is cut off: padding inside a scrolling frame pushes its content past the edge.
+	local cut = 0
+	for _, node in reals[lobby]:GetDescendants() do
+		if node.ClassName == "UIPadding" and node.Parent.ClassName == "ScrollingFrame" then
+			cut += 1
+		end
+	end
+	check(cut == 0 and panel.Position.X.Scale == 1 and panel.Position.X.Offset + panel.Size.X.Offset <= 0, "the panel stays inside the right edge")
+	camera.ViewportSize = roblox.Vector2.new(667, 375)
+	viewportChanged:Fire()
+	click(lobby:FindFirstChild("Crest_stark", true))
+	check(panel.Size.X.Scale == 1 and panel.Position.X.Offset == 0 and panel.Position.Y.Scale > 0.3 and math.abs(panel.Position.Y.Scale + panel.Size.Y.Scale - 1) < 1e-3,
+		"on a phone the house panel sits along the bottom")
+	camera.ViewportSize = VIEWPORT
+	viewportChanged:Fire()
+
+	-- With others in the game, New game asks first.
+	clock.now += 30
+	click(findByText("New game", "TextButton"))
+	local confirm = findByText("Start new game", "TextButton")
+	check(confirm ~= nil and findContaining("1 other player") ~= nil and host.sessions:houseOf(2) == "tyrell", "with others in, New game asks first")
+	click(findByText("Cancel", "TextButton"))
+	check(findByText("Start new game", "TextButton") == nil and host.sessions:houseOf(2) == "tyrell", "and can be called off")
+	clock.now += 30
+	click(findByText("New game", "TextButton"))
+	click(findByText("Start new game", "TextButton"))
+	check(host.sessions:houseOf(2) == nil, "confirmed, everyone is back at the map table")
+
+	-- Guests, and hosts with nothing saved, go straight to the map table.
+	local LobbyScreen = requirePath("StarterPlayer.StarterPlayerScripts.UI.LobbyScreen")
+	for _, case in { { name = "a guest", isHost = false }, { name = "a host with no save", isHost = true } } do
+		local session = networkCopy(host:syncPayload(1)).session
+		session.isHost = case.isHost
+		local holder = wrap(roblox.Instance.new("Frame"))
+		local screen = LobbyScreen.mount(holder, {
+			store = setmetatable({ session = session }, { __index = store }),
+			run = function(_commandName, _payload, _key, onDone)
+				onDone({ ok = true, code = "Ok", message = "", data = { exists = false } })
+			end,
+			isCompact = function()
+				return false
+			end,
+			isPhone = function()
+				return false
+			end,
+			screenSize = function()
+				return VIEWPORT
+			end,
+			showCharacter = function() end,
+		}, { picked = function() end, layout = function() end })
+		screen.setVisible(true)
+		check(holder:FindFirstChild("Opening", true).Visible == false and holder:FindFirstChild("Panel", true).Visible == true, `{case.name} goes straight to the map table`)
+	end
+end
+homeScreenChecks()
 
 -- Wrap up -----------------------------------------------------------------------------------------
 task.wait(0) -- let spawned threads settle

@@ -69,6 +69,9 @@ local UIController = {}
 local store = StateController.store
 local scale = 1
 local compact = false
+local phone = false
+local screen = Vector2.new(1280, 720) -- virtual px
+local inGame = false -- the game screen is up (else the home screen)
 local selectedProvinceId: string? = nil
 local selectedArmyId: string? = nil
 local pendingMoveArmyId: string? = nil -- move mode: this army marches to the next province clicked
@@ -182,10 +185,48 @@ function UIController.start()
 		isCompact = function()
 			return compact
 		end,
+		isPhone = function()
+			return phone
+		end,
+		screenSize = function()
+			return screen
+		end,
 	}
 
-	-- Lobby ------------------------------------------------------------------------------------
-	local lobby = LobbyScreen.mount(mainRoot, ctx)
+	-- The province holding the house seat (e.g. Winterfell for House Stark), else the first one.
+	local function seatProvince(houseId: string): string?
+		local house = store:house(houseId)
+		if not house then
+			return nil
+		end
+		local seatName = Content.houses[houseId].seatName
+		for _, provinceId in house.provinceIds do
+			if Content.provinces[provinceId].holding.name == seatName then
+				return provinceId
+			end
+		end
+		return house.provinceIds[1]
+	end
+
+	-- Home screen ------------------------------------------------------------------------------
+	local lobby = LobbyScreen.mount(mainRoot, ctx, {
+		picked = function(houseId: string?)
+			if inGame then
+				return
+			end
+			MapController.highlight(houseId)
+			local seat = if houseId then seatProvince(houseId) else nil
+			MapController.select(seat)
+			if seat then
+				MapController.focusStart(seat)
+			end
+		end,
+		layout = function(left, top, right, bottom)
+			if not inGame then
+				MapController.setInsets(left, top, right, bottom)
+			end
+		end,
+	})
 
 	-- Game screen ------------------------------------------------------------------------------
 	local gameScreen = UI.create("Frame", { Name = "Game", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, Parent = mainRoot })
@@ -218,7 +259,7 @@ function UIController.start()
 	UI.create("Frame", { Name = "Edge", BackgroundColor3 = Colors.Gold, BorderSizePixel = 0, Size = UDim2.new(0, 2, 1, 0), Parent = panelArea })
 	local panelContent = UI.create("Frame", { BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 12), Size = UDim2.new(1, -24, 1, -20), Parent = panelArea })
 
-	notifications = Notifications.mount(mapArea)
+	notifications = Notifications.mount(mainRoot) -- seen on the home screen too
 	campaignMenu = CampaignMenu.mount(mainRoot, ctx, function()
 		return scale
 	end)
@@ -234,6 +275,10 @@ function UIController.start()
 			return characterPage.isOpen()
 		end,
 		onSelect = function(provinceId)
+			if not inGame then
+				lobby.pickProvince(provinceId)
+				return
+			end
 			local armyId = pendingMoveArmyId
 			if armyId then
 				-- Move mode: the click picks the destination instead of selecting.
@@ -252,6 +297,9 @@ function UIController.start()
 			end
 		end,
 		onSelectArmy = function(armyId)
+			if not inGame then
+				return
+			end
 			local pending = pendingMoveArmyId
 			if pending then
 				if armyId == pending then
@@ -268,6 +316,9 @@ function UIController.start()
 			selectArmy(armyId, false)
 		end,
 		onCommand = function(provinceId)
+			if not inGame then
+				return
+			end
 			if pendingMoveArmyId then
 				cancelMoveOrder(true)
 				return
@@ -278,6 +329,9 @@ function UIController.start()
 			end
 		end,
 		onCommandArmy = function(armyId)
+			if not inGame then
+				return
+			end
 			if pendingMoveArmyId then
 				cancelMoveOrder(true)
 				return
@@ -478,7 +532,10 @@ function UIController.start()
 		overlayRoot.Size = UDim2.fromScale(1 / scale, 1 / scale)
 		Tooltip.setScale(scale)
 		compact = viewport.X / scale < Layout.CompactBreakpoint
+		phone = viewport.Y < 500 or viewport.X < viewport.Y
+		screen = viewport / scale
 		applyLayout()
+		lobby.relayout()
 	end
 	local function watchCamera()
 		local camera = Workspace.CurrentCamera
@@ -491,22 +548,6 @@ function UIController.start()
 	watchCamera()
 
 	-- Screen switching and state updates -------------------------------------------------------
-	-- The province holding the house seat (e.g. Winterfell for House Stark), else the first one.
-	local function seatProvince(houseId: string): string?
-		local house = store:house(houseId)
-		if not house then
-			return nil
-		end
-		local seatName = Content.houses[houseId].seatName
-		for _, provinceId in house.provinceIds do
-			if Content.provinces[provinceId].holding.name == seatName then
-				return provinceId
-			end
-		end
-		return house.provinceIds[1]
-	end
-
-	local inGame = false
 	local lobbyShown = false
 	local currentHouseId: string? = nil
 	local function syncScreen()
@@ -519,6 +560,9 @@ function UIController.start()
 				inGame = true
 				lobbyShown = false
 				lobby.setVisible(false)
+				MapController.highlight(nil)
+				MapController.moveTo(mapArea, false)
+				MapController.setInsets(0, 0, 0, 0)
 				gameScreen.Visible = true
 				showTab("map")
 			end
@@ -537,11 +581,15 @@ function UIController.start()
 				inGame = false
 				gameScreen.Visible = false
 				campaignMenu.close()
+				characterPage.close()
 				pendingMoveArmyId = nil -- an order begun for the old house must not reach the next
 			end
 			if not lobbyShown then
 				lobbyShown = true
+				MapController.moveTo(lobby.mapHost, true)
+				MapController.select(nil)
 				lobby.setVisible(true)
+				MapController.showWide(nil)
 			end
 		end
 	end
@@ -593,12 +641,12 @@ function UIController.start()
 		safely("character page", function()
 			characterPage.update(changes)
 		end)
+		safely("map", function()
+			MapController.refresh(changes)
+		end)
 		if inGame then
 			safely("top bar", function()
 				topBar.update(changes)
-			end)
-			safely("map", function()
-				MapController.refresh(changes)
 			end)
 			for tab, panel in panels do
 				safely(`{tab} panel`, function()
@@ -616,7 +664,8 @@ function UIController.start()
 	end)
 
 	ActionController.resultReported:Connect(function(_commandName, result)
-		if not result.ok then
+		-- A question to the host (the home screen shows it), not a failure.
+		if not result.ok and result.code ~= Protocol.ResultCodes.ConfirmRequired then
 			notifications.toast(result.message, "bad")
 		end
 		-- Re-render the visible panel so busy/disabled states reflect the outcome.

@@ -202,6 +202,12 @@ local cameraConnection: RBXScriptConnection? = nil
 local lastSize = Vector2.zero -- map area size (virtual px) the view was last laid out for
 local lastWide, lastWhole = 0, 0 -- the two views' zooms at that size
 local wideCentre: Vector2? = nil -- where the wide view was when [ ] showed all of Westeros
+local lastMiddle = Vector2.zero -- middle of the uncovered map area when last laid out
+-- Screen px of the map area that panels lie over (the home screen's): the camera works in the rest.
+local insets = { left = 0, top = 0, right = 0, bottom = 0 }
+local modesPanel: Frame
+local zoomBox: Frame
+local previewHouseId: string? = nil -- a house looked at on the home screen: its lands are outlined
 
 -- Helpers ----------------------------------------------------------------------------------------
 
@@ -451,7 +457,7 @@ end
 
 -- Outlines of the lands the player's house holds (thin gold) and of the selection (thick).
 local function rebuildMine()
-	local myHouseId = options.store:myHouseId()
+	local myHouseId = previewHouseId or options.store:myHouseId()
 	local owned = {}
 	if myHouseId then
 		for _, provinceId in Content.provinceIds do
@@ -596,10 +602,16 @@ local function viewSize(): Vector2
 	return container.AbsoluteSize / options.getScale()
 end
 
--- The zoom that shows all of Westeros: the frame's height fits the map area (MapConfig.View).
+local function visibleMiddle(): Vector2
+	local size = viewSize()
+	return Vector2.new((insets.left + size.X - insets.right) / 2, (insets.top + size.Y - insets.bottom) / 2)
+end
+
+-- The zoom that shows all of Westeros: the frame's height fits the uncovered map area.
 local function wholeZoom(): number
 	local bounds = MapConfig.View.Bounds
-	return math.max(viewSize().Y / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_FLOOR)
+	local height = viewSize().Y - insets.top - insets.bottom
+	return math.max(height / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_FLOOR)
 end
 
 -- The wide view's zoom: the frame fills the map area's width (on a tall screen, its height).
@@ -735,15 +747,15 @@ local function maxZoom(): number
 end
 
 --[[
-	One axis of clampOffset: `extent` px of map area showing map units [low, high] of the frame at
-	zoom `z`. The two limits are the offsets that put the frame's near edge (low) and its far edge
-	(high) on the map area's edges. Keeping the offset between them keeps a frame larger than the
-	area covering it (no empty sea in view), and a smaller one wholly inside it (free to slide,
-	never off the screen).
+	One axis of clampOffset: the uncovered map area from `near` to `far` (screen px) showing map
+	units [low, high] of the frame at zoom `z`. The two limits are the offsets that put the frame's
+	near edge (low) and its far edge (high) on the area's edges. Keeping the offset between them
+	keeps a frame larger than the area covering it (no empty sea in view), and a smaller one wholly
+	inside it (free to slide, never off the screen).
 ]]
-local function clampAxis(value: number, extent: number, low: number, high: number, z: number): number
-	local nearEdge = -low * z
-	local farEdge = extent - high * z
+local function clampAxis(value: number, near: number, far: number, low: number, high: number, z: number): number
+	local nearEdge = near - low * z
+	local farEdge = far - high * z
 	return math.clamp(value, math.min(nearEdge, farEdge), math.max(nearEdge, farEdge))
 end
 
@@ -751,7 +763,10 @@ end
 local function clampOffset(value: Vector2, z: number): Vector2
 	local size = viewSize()
 	local bounds = MapConfig.View.Bounds
-	return Vector2.new(clampAxis(value.X, size.X, bounds.minX, bounds.maxX, z), clampAxis(value.Y, size.Y, bounds.minY, bounds.maxY, z))
+	return Vector2.new(
+		clampAxis(value.X, insets.left, size.X - insets.right, bounds.minX, bounds.maxX, z),
+		clampAxis(value.Y, insets.top, size.Y - insets.bottom, bounds.minY, bounds.maxY, z)
+	)
 end
 
 local function clampView()
@@ -788,15 +803,15 @@ local function applyView()
 	styleForZoom()
 end
 
--- The map point at the middle of the map area.
+-- The map point at the middle of the uncovered map area.
 local function viewCentre(): Vector2
-	return (viewSize() / 2 - offset) / zoom
+	return (visibleMiddle() - offset) / zoom
 end
 
 -- Shows map point `centre` in the middle of the map area at `newZoom` (then kept in the frame).
 local function setView(centre: Vector2, newZoom: number)
 	zoom = newZoom
-	offset = viewSize() / 2 - centre * newZoom
+	offset = visibleMiddle() - centre * newZoom
 	applyView()
 end
 
@@ -814,6 +829,12 @@ end
 
 local function mapPointAt(screenPosition: Vector3 | Vector2): Vector2
 	return (toLocal(screenPosition) - offset) / zoom
+end
+
+-- Whether a point of the map area lies under one of the panels laid over it.
+local function underPanels(point: Vector2): boolean
+	local size = viewSize()
+	return point.X < insets.left or point.Y < insets.top or point.X > size.X - insets.right or point.Y > size.Y - insets.bottom
 end
 
 local function boundsCentre(): Vector2
@@ -884,7 +905,7 @@ end
 local function flyTo(centre: Vector2, targetZoom: number, duration: number)
 	stopCamera()
 	local toZoom = math.clamp(targetZoom, minZoom(), maxZoom())
-	local half = viewSize() / 2
+	local half = visibleMiddle()
 	local toCentre = (half - clampOffset(half - centre * toZoom, toZoom)) / toZoom
 	local already = math.abs(toZoom - zoom) < 1e-6 and (toCentre - viewCentre()).Magnitude < 1e-3
 	if duration <= 0 or already then
@@ -932,12 +953,22 @@ local function onResize()
 	local previous = lastSize
 	local wasWide = math.abs(zoom - lastWide) < 1e-6
 	local wasWhole = math.abs(zoom - lastWhole) < 1e-6
-	lastSize, lastWide, lastWhole = size, wideZoom(), wholeZoom()
+	local middle = (lastMiddle - offset) / zoom
+	local previousWide, previousWhole = lastWide, lastWhole
+	lastSize, lastMiddle, lastWide, lastWhole = size, visibleMiddle(), wideZoom(), wholeZoom()
+	-- A flight on its way to one of the two views ends at that view's new zoom.
+	local current = flight
+	if current then
+		if math.abs(current.toZoom - previousWide) < 1e-6 then
+			current.toZoom = lastWide
+		elseif math.abs(current.toZoom - previousWhole) < 1e-6 then
+			current.toZoom = lastWhole
+		end
+	end
 	if previous.X <= 0 or previous.Y <= 0 then
 		setView(boundsCentre(), wideZoom())
 		return
 	end
-	local middle = (previous / 2 - offset) / zoom
 	setView(middle, if wasWide then wideZoom() elseif wasWhole then wholeZoom() else math.max(zoom, minZoom()))
 end
 
@@ -1089,7 +1120,7 @@ local function bindInput(dragCatcher: TextButton)
 				Tooltip.refresh(dragCatcher)
 			end
 		end
-		if input.UserInputType == Enum.UserInputType.MouseWheel and pointerInside and not options.isBlocked() then
+		if input.UserInputType == Enum.UserInputType.MouseWheel and pointerInside and not options.isBlocked() and not underPanels(toLocal(input.Position)) then
 			wheelZoom(if input.Position.Z > 0 then 1 else -1, toLocal(input.Position))
 		end
 	end)
@@ -1649,6 +1680,7 @@ local function buildOverlay()
 		ZIndex = 20,
 		Parent = container,
 	})
+	modesPanel = modes
 	UI.corner(modes)
 	UI.stroke(modes, Colors.ParchmentEdge)
 	UI.padding(modes, 8)
@@ -1703,7 +1735,7 @@ local function buildOverlay()
 	legend = UI.create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Parent = modes })
 	UI.list(legend, "vertical", 3)
 
-	local zoomBox = UI.create("Frame", {
+	zoomBox = UI.create("Frame", {
 		Name = "Zoom",
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.new(1, -10, 1, -10),
@@ -1832,8 +1864,36 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 	container:GetPropertyChangedSignal("AbsoluteSize"):Connect(onResize)
 	MapController.setMode("houses")
 	-- The wide view, at once.
-	lastSize, lastWide, lastWhole = viewSize(), wideZoom(), wholeZoom()
+	lastSize, lastMiddle, lastWide, lastWhole = viewSize(), visibleMiddle(), wideZoom(), wholeZoom()
 	flyTo(boundsCentre(), wideZoom(), 0)
+end
+
+-- Puts the one map inside `parent`. On the home screen (`home`) it shows the realms, without its
+-- map mode box.
+function MapController.moveTo(parent: GuiObject, home: boolean)
+	setHover(nil)
+	modesPanel.Visible = not home
+	if home then
+		MapController.setMode("houses")
+	end
+	container.Parent = parent
+end
+
+-- Panels lie over the map along its edges (screen px): the camera keeps to what is left, so the
+-- land under them can be panned out. The zoom buttons move clear of them.
+function MapController.setInsets(left: number, top: number, right: number, bottom: number)
+	if insets.left == left and insets.top == top and insets.right == right and insets.bottom == bottom then
+		return
+	end
+	insets.left, insets.top, insets.right, insets.bottom = left, top, right, bottom
+	zoomBox.Position = UDim2.new(1, -10 - right, 1, -10 - bottom)
+	onResize()
+end
+
+-- Outlines a house's lands, as your own are outlined (nil: back to your own).
+function MapController.highlight(houseId: string?)
+	previewHouseId = houseId
+	rebuildMine()
 end
 
 function MapController.setMode(newMode: MapMode)
