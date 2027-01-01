@@ -81,13 +81,9 @@ export type ProvinceDefinition = {
 	adjacent: { [string]: ConnectionKind },
 }
 
-export type HeraldryDivision = "plain" | "chief" | "pale" | "fess" | "quarterly" | "bordure"
-
 export type Heraldry = {
 	field: RGB,
 	charge: RGB,
-	division: HeraldryDivision,
-	monogram: string,
 }
 
 export type HouseDefinition = {

@@ -4,8 +4,8 @@
 	every bookmark. Which character rules a house and how much gold it holds at the start of a
 	campaign is defined by the bookmark.
 
-	Heraldry is drawn procedurally (field colour, a division pattern in the charge colour, and a
-	monogram) so the prototype bundles no third-party artwork.
+	heraldry: the house's two colours, worn by its people's figures. The crests themselves are our
+	own vector art (Data/World/SigilArt).
 
 	courtUpkeep: base monthly cost of the house's court, before trait modifiers.
 
@@ -32,7 +32,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "north",
 		description = "Wardens of the North and heirs of the old Kings of Winter. Vast lands, thin purses, iron loyalty.",
 		mapColor = { 178, 184, 186 },
-		heraldry = { field = { 196, 200, 204 }, charge = { 70, 78, 86 }, division = "chief", monogram = "S" },
+		heraldry = { field = { 196, 200, 204 }, charge = { 70, 78, 86 } },
 		courtUpkeep = 3,
 		difficulty = "medium",
 		playable = true,
@@ -47,7 +47,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "westerlands",
 		description = "Wardens of the West, enriched by the gold mines beneath the Rock. Feared, envied and rarely loved.",
 		mapColor = { 158, 74, 66 },
-		heraldry = { field = { 142, 27, 27 }, charge = { 212, 167, 58 }, division = "plain", monogram = "L" },
+		heraldry = { field = { 142, 27, 27 }, charge = { 212, 167, 58 } },
 		courtUpkeep = 4,
 		difficulty = "easy",
 		playable = true,
@@ -62,7 +62,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "stormlands",
 		description = "The royal house since Robert's Rebellion. The crown holds the capital, but the royal court devours gold.",
 		mapColor = { 181, 162, 80 },
-		heraldry = { field = { 214, 172, 48 }, charge = { 30, 30, 30 }, division = "plain", monogram = "B" },
+		heraldry = { field = { 214, 172, 48 }, charge = { 30, 30, 30 } },
 		courtUpkeep = 6,
 		difficulty = "easy",
 		playable = true,
@@ -77,7 +77,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "reach",
 		description = "Wardens of the South, masters of the realm's breadbasket and its largest host.",
 		mapColor = { 100, 140, 88 },
-		heraldry = { field = { 78, 122, 58 }, charge = { 217, 184, 72 }, division = "bordure", monogram = "T" },
+		heraldry = { field = { 78, 122, 58 }, charge = { 217, 184, 72 } },
 		courtUpkeep = 4,
 		difficulty = "easy",
 		playable = true,
@@ -92,7 +92,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "dorne",
 		description = "Princes of Dorne, never conquered by dragons. Patient, proud, and nursing an old wound.",
 		mapColor = { 188, 132, 80 },
-		heraldry = { field = { 200, 105, 43 }, charge = { 156, 42, 32 }, division = "pale", monogram = "M" },
+		heraldry = { field = { 200, 105, 43 }, charge = { 156, 42, 32 } },
 		courtUpkeep = 3,
 		difficulty = "medium",
 		playable = true,
@@ -107,7 +107,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "vale",
 		description = "Defenders of the Vale behind impregnable mountains. Lord Jon Arryn is Hand of the King.",
 		mapColor = { 94, 154, 162 },
-		heraldry = { field = { 92, 134, 176 }, charge = { 241, 238, 228 }, division = "fess", monogram = "A" },
+		heraldry = { field = { 92, 134, 176 }, charge = { 241, 238, 228 } },
 		courtUpkeep = 3,
 		difficulty = "medium",
 		playable = true,
@@ -122,7 +122,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "riverlands",
 		description = "Lords Paramount of the Trident, ruling the open, war-trodden heart of the realm.",
 		mapColor = { 78, 106, 150 },
-		heraldry = { field = { 47, 92, 138 }, charge = { 155, 45, 45 }, division = "fess", monogram = "T" },
+		heraldry = { field = { 47, 92, 138 }, charge = { 155, 45, 45 } },
 		courtUpkeep = 3,
 		difficulty = "medium",
 		playable = true,
@@ -137,7 +137,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		regionId = "iron_islands",
 		description = "Lords of the Iron Islands, humbled by Robert yet dreaming of the Old Way.",
 		mapColor = { 96, 98, 102 },
-		heraldry = { field = { 43, 43, 43 }, charge = { 197, 164, 74 }, division = "plain", monogram = "G" },
+		heraldry = { field = { 43, 43, 43 }, charge = { 197, 164, 74 } },
 		courtUpkeep = 3,
 		difficulty = "hard",
 		playable = true,
@@ -153,7 +153,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		liege = "tully",
 		description = "Upstart lords of the Crossing who grew rich on tolls. Small, wealthy, and keenly aware of every slight.",
 		mapColor = { 156, 140, 108 },
-		heraldry = { field = { 139, 133, 119 }, charge = { 46, 74, 122 }, division = "quarterly", monogram = "F" },
+		heraldry = { field = { 139, 133, 119 }, charge = { 46, 74, 122 } },
 		courtUpkeep = 1.5,
 		difficulty = "hard",
 		playable = true,
@@ -169,7 +169,7 @@ local definitions: { GameTypes.HouseDefinition } = {
 		liege = "stark",
 		description = "Ancient rivals of the Starks, now sworn to them. Quiet, patient and cruel.",
 		mapColor = { 168, 92, 110 },
-		heraldry = { field = { 34, 30, 32 }, charge = { 201, 143, 143 }, division = "pale", monogram = "B" },
+		heraldry = { field = { 34, 30, 32 }, charge = { 201, 143, 143 } },
 		courtUpkeep = 1.5,
 		difficulty = "hard",
 		playable = true,

@@ -36,7 +36,6 @@ export type Report = {
 type ValidationConfig = SimContext.Config
 
 local CONNECTION_KINDS = { road = true, river = true, sea = true, pass = true, wild = true }
-local HERALDRY_DIVISIONS = { plain = true, chief = true, pale = true, fess = true, quarterly = true, bordure = true }
 local TRAIT_MODIFIERS = { taxIncome = true, courtUpkeep = true, relationsGainSent = true, relationsGainReceived = true }
 local AI_WEIGHTS = { investment = true, diplomacy = true, reserveMonths = true, actChance = true }
 local UNIT_SITUATIONS: { [string]: boolean } = { raid = true, landing = true, riverDefense = true }
@@ -232,10 +231,6 @@ local function validateHouses(report: Report, idx: { [string]: { [string]: any }
 		local heraldry = house.heraldry
 		if type(heraldry) ~= "table" or not isValidRGB(heraldry.field) or not isValidRGB(heraldry.charge) then
 			table.insert(report.errors, `{where}: heraldry colours are invalid`)
-		elseif not HERALDRY_DIVISIONS[heraldry.division] then
-			table.insert(report.errors, `{where}: unknown heraldry division '{tostring(heraldry.division)}'`)
-		elseif type(heraldry.monogram) ~= "string" or #heraldry.monogram == 0 then
-			table.insert(report.errors, `{where}: heraldry monogram is missing`)
 		end
 		if not isFiniteNumber(house.courtUpkeep) or house.courtUpkeep < 0 then
 			table.insert(report.errors, `{where}: courtUpkeep must be a non-negative number`)

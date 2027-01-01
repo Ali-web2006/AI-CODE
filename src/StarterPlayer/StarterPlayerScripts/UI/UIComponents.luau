@@ -7,10 +7,9 @@
 	disabled button always explains why (through its tooltip) instead of failing silently.
 ]]
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local Content = require(ReplicatedStorage.Shared.Data.Content)
+local SigilView = require(script.Parent.SigilView)
 local Theme = require(script.Parent.Theme)
 local Tooltip = require(script.Parent.Tooltip)
 
@@ -293,60 +292,14 @@ function UI.sectionHeader(text: string, order: number?, parent: Instance?): Text
 	})
 end
 
--- Procedural heraldic shield: field colour, a division in the charge colour, and a monogram.
-function UI.shield(houseId: string, size: number, parent: Instance?): Frame
-	local house = Content.houses[houseId]
-	local heraldry = house and house.heraldry
-	local field = if heraldry then Theme.fromRGB(heraldry.field) else Colors.Disabled
-	local charge = if heraldry then Theme.fromRGB(heraldry.charge) else Colors.Ink
-	local shield = UI.create("Frame", {
-		Name = "Shield",
-		BackgroundColor3 = field,
-		BorderSizePixel = 0,
-		Size = UDim2.fromOffset(size, math.floor(size * 1.15)),
-		ClipsDescendants = true,
-		Parent = parent,
+-- A house's drawn crest (SigilView), `size` px wide.
+function UI.shield(houseId: string, size: number, parent: Instance?): ViewportFrame
+	return SigilView.new(houseId, {
+		name = "Shield",
+		size = UDim2.fromOffset(size, math.floor(size * 1.2)),
+		detail = if size <= 40 then "low" else "full",
+		parent = parent,
 	})
-	UI.create("UICorner", { CornerRadius = UDim.new(0.18, 0), Parent = shield })
-	UI.stroke(shield, Colors.Gold, math.max(1, math.floor(size / 22)))
-
-	local division = heraldry and heraldry.division or "plain"
-	local function band(position: UDim2, bandSize: UDim2)
-		UI.create("Frame", {
-			BackgroundColor3 = charge,
-			BorderSizePixel = 0,
-			Position = position,
-			Size = bandSize,
-			Parent = shield,
-		})
-	end
-	if division == "chief" then
-		band(UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.3))
-	elseif division == "pale" then
-		band(UDim2.fromScale(0.5, 0), UDim2.fromScale(0.5, 1))
-	elseif division == "fess" then
-		band(UDim2.fromScale(0, 0.38), UDim2.fromScale(1, 0.24))
-	elseif division == "quarterly" then
-		band(UDim2.fromScale(0.5, 0), UDim2.fromScale(0.5, 0.5))
-		band(UDim2.fromScale(0, 0.5), UDim2.fromScale(0.5, 0.5))
-	elseif division == "bordure" then
-		UI.stroke(shield, charge, math.max(2, math.floor(size / 9)))
-	end
-
-	local monogramColor = if division == "plain" or division == "bordure" then charge else Colors.TextOnDark
-	UI.create("TextLabel", {
-		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
-		Text = heraldry and heraldry.monogram or "?",
-		TextColor3 = monogramColor,
-		TextStrokeColor3 = Colors.Ink,
-		TextStrokeTransparency = if division == "plain" or division == "bordure" then 1 else 0.4,
-		FontFace = Fonts.Title,
-		TextSize = math.floor(size * 0.62),
-		ZIndex = 2,
-		Parent = shield,
-	})
-	return shield
 end
 
 -- A horizontal relation bar from -100 to 100 with a baseline marker.
