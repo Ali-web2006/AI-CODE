@@ -190,7 +190,7 @@ The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and th
 | `GetSaveInfo` | none | connected; 3 s cooldown |
 | `SaveCampaign`, `LoadCampaign` | none | host; 10 s cooldown |
 | `LeaveHouse` | none | leads a house; returns that player to the lobby and the AI governs the house |
-| `NewGame` | `{ confirm }` | host; no save in progress; `confirm` when other players are connected (else `ConfirmRequired`). Restarts at the bookmark, releases every house, claims no save slot |
+| `NewGame` | `{ confirm }` | host; no save in progress; `confirm` when other players are connected or there is unsaved progress (else `ConfirmRequired`). Restarts at the bookmark, releases every house, claims no save slot |
 | `OverwriteSave` | none | host; only after a `SaveCampaign` of theirs answered `OverwriteRequired` |
 | `DebugAdvanceMonth` | none | host, development environment only |
 

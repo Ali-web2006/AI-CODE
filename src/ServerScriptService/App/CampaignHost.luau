@@ -424,9 +424,12 @@ function CampaignHost.handleNewGame(self: CampaignHost, userId: number, payload:
 		return reject(Codes.SaveInProgress, "A save or load is already in progress.")
 	end
 	local others = #self.sessions:list() - 1
-	if others > 0 and not payload.confirm then
-		local who = if others == 1 then "1 other player is" else `{others} other players are`
-		local asked = reject(Codes.ConfirmRequired, `{who} in this game. A new game sends everyone back to the map, and progress since the last save is lost.`)
+	-- Asked first when it would take others out of their game, or lose what no save holds.
+	if (others > 0 or self.dirtySinceSave) and not payload.confirm then
+		local who = if others == 0
+			then ""
+			else `{if others == 1 then "1 other player is" else `{others} other players are`} in this game and will be sent back to the map. `
+		local asked = reject(Codes.ConfirmRequired, `{who}Progress since the last save is lost.`)
 		asked.data = { others = others }
 		return asked
 	end

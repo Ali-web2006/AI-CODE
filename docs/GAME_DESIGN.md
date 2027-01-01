@@ -440,7 +440,7 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     player leads names them and cannot be led.
   * The save (Load, New game) and the players are on the panel. On a phone the panel is a sheet
     along the bottom.
-  * **New game** is the host's: it restarts at the bookmark, asks first when others are in, sends
+  * **New game** is the host's: it restarts at the bookmark, asks first when others are in or unsaved progress would be lost, sends
     everyone to the map table and writes over no save.
 * **Character pages:** figure, age (or year of death), house, culture, faith, skills, traits,
   parents, spouse and children, each relative a link.
