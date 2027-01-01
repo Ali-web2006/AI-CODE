@@ -140,7 +140,7 @@ MapData.houses = {
 		shadeColors = { "#2E2E22", "#4A4A2E", "#6B6A3A", "#A99B4A", "#D9C25A" },
 		sigil = "A golden kraken on a black field",
 		words = "We Do Not Sow",
-		label = { x = 140, y = 1080 },
+		label = { x = 140, y = 945 },
 	},
 	{
 		id = "lannister",

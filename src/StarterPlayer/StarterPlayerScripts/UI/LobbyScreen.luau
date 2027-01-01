@@ -257,7 +257,7 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 		clear(scene)
 		local regionId = if house then house.regionId else "crownlands"
 		skyGradient.Color = Landscape.sky(regionId)
-		CharacterFigure.stage(scene, Vector3.new(0, 3.6, -13), Vector3.new(0, 3.1, 0), 36)
+		CharacterFigure.stage(scene, Vector3.new(0, 3.0, -13), Vector3.new(0, 2.35, 0), 36) -- clear of the text below
 		Landscape.model(regionId).Parent = scene
 		if lord and summary then
 			local built, figure = pcall(CharacterFigure.model, lord, summary.date)

@@ -26,9 +26,9 @@ local LOOKS: { [string]: Look } = {
 	vale = { sky = { rgb(92, 138, 190), rgb(206, 226, 240) }, ground = rgb(116, 140, 94), land = rgb(124, 130, 142), shape = "peaks", cap = SNOW, trees = rgb(52, 82, 58), pines = true },
 	riverlands = { sky = { rgb(100, 146, 196), rgb(214, 228, 232) }, ground = rgb(124, 154, 90), land = rgb(108, 142, 82), shape = "hills", trees = rgb(68, 104, 56), water = rgb(88, 130, 168) },
 	iron_islands = { sky = { rgb(74, 82, 94), rgb(150, 158, 166) }, ground = rgb(94, 96, 92), land = rgb(78, 80, 84), shape = "crags", water = rgb(54, 76, 92) },
-	westerlands = { sky = { rgb(132, 140, 176), rgb(240, 206, 160) }, ground = rgb(158, 138, 90), land = rgb(148, 108, 76), shape = "crags", trees = rgb(96, 110, 60) },
+	westerlands = { sky = { rgb(132, 140, 176), rgb(240, 206, 160) }, ground = rgb(158, 138, 90), land = rgb(148, 108, 76), shape = "peaks", trees = rgb(96, 110, 60) },
 	reach = { sky = { rgb(92, 150, 214), rgb(220, 236, 236) }, ground = rgb(176, 176, 88), land = rgb(146, 172, 76), shape = "hills", trees = rgb(82, 126, 46) },
-	stormlands = { sky = { rgb(56, 62, 80), rgb(136, 144, 158) }, ground = rgb(80, 100, 64), land = rgb(64, 90, 62), shape = "crags", trees = rgb(40, 62, 42) },
+	stormlands = { sky = { rgb(56, 62, 80), rgb(136, 144, 158) }, ground = rgb(80, 100, 64), land = rgb(64, 90, 62), shape = "hills", trees = rgb(40, 62, 42) },
 	crownlands = { sky = { rgb(110, 144, 186), rgb(232, 220, 196) }, ground = rgb(166, 156, 106), land = rgb(136, 146, 96), shape = "hills", water = rgb(80, 120, 156) },
 	dorne = { sky = { rgb(214, 132, 82), rgb(250, 222, 164) }, ground = rgb(224, 186, 118), land = rgb(210, 164, 98), shape = "dunes" },
 }

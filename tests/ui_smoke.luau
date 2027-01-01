@@ -1164,6 +1164,35 @@ if findByText("Replace old save", "TextButton") then
 end
 check(findByText("Campaign", "TextButton") ~= nil and findByText("Not saved!", "TextButton") == nil, "a successful save clears the mark")
 
+-- The realm names that lie over one another. Rough boxes: serif capitals are about 0.75 of their
+-- size wide.
+local function realmClashes(): { string }
+	local canvas = mapRoot:FindFirstChild("Canvas")
+	local boxes, clashes = {}, {}
+	for _, region in MapData.regions do
+		local name = mapRoot:FindFirstChild(`RealmLabel_{region.id}`, true)
+		local lines = string.split(name.Text, "\n")
+		local longest = 0
+		for _, line in lines do
+			longest = math.max(longest, #line)
+		end
+		local box = {
+			id = region.id,
+			x = name.Position.X.Scale * canvas.Size.X.Offset,
+			y = name.Position.Y.Scale * canvas.Size.Y.Offset,
+			w = longest * name.TextSize * 0.75,
+			h = #lines * name.TextSize,
+		}
+		for _, other in boxes do
+			if math.abs(box.x - other.x) * 2 < box.w + other.w - 8 and math.abs(box.y - other.y) * 2 < box.h + other.h - 8 then
+				table.insert(clashes, `{other.id}/{box.id}`)
+			end
+		end
+		table.insert(boxes, box)
+	end
+	return clashes
+end
+
 -- The map's framing, camera and zoom levels (UI/MapConfig) ------------------------------------------
 -- (In a function of its own: the main chunk is close to Luau's limit of 200 locals.)
 local function mapCameraChecks()
@@ -1327,30 +1356,7 @@ local function mapCameraChecks()
 			smallest = math.min(smallest, name and name.TextSize or 0)
 		end
 		check(smallest >= 15, `every realm name is large enough to read from afar (smallest {smallest})`)
-		-- Rough boxes (serif capitals are about 0.65 of their size wide): no name lies on another.
-		local canvas = mapRoot:FindFirstChild("Canvas")
-		local boxes, clashes = {}, {}
-		for _, region in MapData.regions do
-			local name = mapRoot:FindFirstChild(`RealmLabel_{region.id}`, true)
-			local lines = string.split(name.Text, "\n")
-			local longest = 0
-			for _, line in lines do
-				longest = math.max(longest, #line)
-			end
-			local box = {
-				id = region.id,
-				x = name.Position.X.Scale * canvas.Size.X.Offset,
-				y = name.Position.Y.Scale * canvas.Size.Y.Offset,
-				w = longest * name.TextSize * 0.65,
-				h = #lines * name.TextSize,
-			}
-			for _, other in boxes do
-				if math.abs(box.x - other.x) * 2 < box.w + other.w - 8 and math.abs(box.y - other.y) * 2 < box.h + other.h - 8 then
-					table.insert(clashes, `{other.id}/{box.id}`)
-				end
-			end
-			table.insert(boxes, box)
-		end
+		local clashes = realmClashes()
 		check(#clashes == 0, `no realm name lies over another (clashing: {table.concat(clashes, ", ")})`)
 		check(mapRoot:FindFirstChild("RegionBorders", true).Visible and not duchyBorders.Visible, "only the realm borders are drawn")
 		-- Your own lands are ringed as one piece: no line of the gold outline runs between two of them.
@@ -2189,6 +2195,11 @@ local function homeScreenChecks()
 	services.UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseWheel, Position = roblox.Vector3.new(1180, 360, 1) })
 	settle()
 	check(canvasZoom() == zoomBefore, "the wheel over the panel scrolls it, not the map")
+
+	click(findByText("[ ]", "TextButton"))
+	settle()
+	local clashes = realmClashes()
+	check(#clashes == 0, `all of Westeros beside the panels: no realm name lies over another ({table.concat(clashes, ", ")})`)
 
 	-- Nothing is cut off: padding inside a scrolling frame pushes its content past the edge.
 	local cut = 0
