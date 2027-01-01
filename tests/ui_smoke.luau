@@ -126,6 +126,10 @@ function methods.FindFirstChild(self, name, recursive)
 	local child = reals[self]:FindFirstChild(name, recursive)
 	return child and wrap(child)
 end
+function methods.FindFirstChildOfClass(self, className)
+	local child = reals[self]:FindFirstChildOfClass(className)
+	return child and wrap(child)
+end
 function methods.GetChildren(self)
 	local list = {}
 	for _, child in reals[self]:GetChildren() do
@@ -2226,6 +2230,45 @@ local function homeScreenChecks()
 	local function leadButton()
 		return findByText("Lead this house", "TextButton")
 	end
+	-- The home map's camera: two thirds of Westeros, in the part the panel and crests leave clear.
+	local zooms = MapConfig.Zoom
+	local function homeZoom(): number
+		local covered = lobby:FindFirstChild("Crests", true).Size.Y.Offset + 16
+		return (720 - covered) / (MapConfig.View.Bounds.maxY - MapConfig.View.Bounds.minY) * MapConfig.View.FitMargin / MapConfig.View.HomeShare
+	end
+	local function landColour(provinceId: string)
+		for _, sub in MapData.subTerritories do
+			if sub.provinceId == provinceId then
+				return map:FindFirstChild("Fills"):FindFirstChild(sub.id, true):FindFirstChildOfClass("WedgePart").Color
+			end
+		end
+		return nil
+	end
+	check(math.abs(canvasZoom() - homeZoom()) < ZOOM_EPS and MapConfig.View.HomeShare > 0.6 and MapConfig.View.HomeShare < 0.7,
+		"the home map opens on about two thirds of Westeros, top to bottom")
+	local clashes = realmClashes()
+	check(#clashes == 0, `with no realm name over another ({table.concat(clashes, ", ")})`)
+	check(lobby:FindFirstChild("Crests", true).Size.Y.Offset <= 70, "the crest strip is short")
+	local north, riverlands = landColour("winterfell"), landColour("riverrun")
+	click(lobby:FindFirstChild("Crest_stark", true))
+	settle()
+	check(math.abs(canvasZoom() - homeZoom()) < ZOOM_EPS, "picking a house keeps that zoom")
+	local outline = map:FindFirstChild("OwnProvinces", true):FindFirstChildOfClass("Path2D")
+	check(landColour("winterfell") == north and landColour("riverrun") ~= riverlands, "the other realms fade when a house is picked")
+	check(outline ~= nil and outline.Thickness >= 3 and outline.Thickness > MapConfig.OwnProvinces.thickness, "and its lands get a thicker gold outline")
+	clickLand("harrenhal")
+	check(landColour("riverrun") == riverlands and landColour("winterfell") ~= north, "picking another house moves the fade")
+	-- Zoom levels count from the uncovered width, not the width under the panel.
+	local uncovered = (1280 - lobby:FindFirstChild("Panel", true).Size.X.Offset - 16) / (MapConfig.View.Bounds.maxX - MapConfig.View.Bounds.minX)
+	local switch = uncovered * (zooms.BlendStart + (zooms.BlendEnd - zooms.BlendStart) * zooms.BorderSwitch)
+	MapController.focusProvince("winterfell", switch * 1.02)
+	settle()
+	check(findByText("WINTERFELL", "TextLabel") ~= nil, "on the home map the duchies appear at a zoom of the uncovered width")
+	MapController.focusProvince("winterfell", switch * 0.95)
+	settle()
+	check(findByText("WINTERFELL", "TextLabel") == nil, "and not before it")
+	MapController.showWide(nil)
+	settle()
 	click(lobby:FindFirstChild("Crest_tyrell", true))
 	settle()
 	check(findContaining("Ser Guest") ~= nil and leadButton():GetAttribute("Enabled") == false, "a house another player leads names them and cannot be led")

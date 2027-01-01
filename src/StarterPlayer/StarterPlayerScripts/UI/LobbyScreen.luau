@@ -34,7 +34,7 @@ local Fonts = Theme.Fonts
 local Commands = Protocol.Commands
 
 local PANEL_WIDTH = 372
-local CREST_HEIGHT = 88
+local CREST_HEIGHT = 66
 local SHEET_SHARE = 0.58 -- of the screen's height, on a phone
 local DIFFICULTY = {
 	easy = { text = "Easy", color = Colors.Positive },
@@ -352,22 +352,25 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 				AutoButtonColor = false,
 				Text = "",
 				BackgroundColor3 = if houseId == highlighted then Colors.ParchmentDeep else Colors.Chrome,
-				Size = UDim2.new(0, if phone then 62 else 74, 1, -8),
+				Size = UDim2.new(0, if phone then 62 else 74, 1, -8), -- CREST_HEIGHT - 8
 				LayoutOrder = index,
 				Parent = crestRow,
 			})
 			UI.corner(button, 5)
 			UI.stroke(button, if houseId == highlighted then Colors.GoldBright else Colors.ChromeBorder, if houseId == highlighted then 2 else 1)
-			SigilView.new(houseId, { size = UDim2.fromOffset(36, 43), detail = "low", anchorPoint = Vector2.new(0.5, 0), position = UDim2.new(0.5, 0, 0, 3), parent = button })
-			local name = UI.label({ text = house.surname, size = 12, font = Fonts.BodyBold, color = if houseId == highlighted then Colors.Ink else Colors.TextOnDark, align = Enum.TextXAlignment.Center, parent = button })
-			name.Position = UDim2.fromOffset(0, 48)
-			name.Size = UDim2.new(1, 0, 0, 16)
-			if player then
-				local taken = UI.label({ text = player.name, size = 11, color = Colors.Gold, align = Enum.TextXAlignment.Center, parent = button })
-				taken.Position = UDim2.fromOffset(0, 63)
-				taken.Size = UDim2.new(1, 0, 0, 14)
-				taken.TextTruncate = Enum.TextTruncate.AtEnd
-			end
+			SigilView.new(houseId, { size = UDim2.fromOffset(30, 36), detail = "low", anchorPoint = Vector2.new(0.5, 0), position = UDim2.new(0.5, 0, 0, 3), parent = button })
+			-- One line under the crest: the house, or the player who leads it (the tooltip has both).
+			local name = UI.label({
+				text = if player then player.name else house.surname,
+				size = 12,
+				font = Fonts.BodyBold,
+				color = if player then Colors.Gold elseif houseId == highlighted then Colors.Ink else Colors.TextOnDark,
+				align = Enum.TextXAlignment.Center,
+				parent = button,
+			})
+			name.Position = UDim2.fromOffset(0, 41)
+			name.Size = UDim2.new(1, 0, 0, 15)
+			name.TextTruncate = Enum.TextTruncate.AtEnd
 			Tooltip.setText(button, `{house.name}{if player then ` — led by {player.name}` else ""}`)
 			button.Activated:Connect(function()
 				pick(houseId)

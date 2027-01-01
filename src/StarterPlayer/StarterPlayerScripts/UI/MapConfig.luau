@@ -60,6 +60,9 @@ MapConfig.View = {
 	Bounds = { minX = 65, minY = 0, maxX = 1000, maxY = 1900 },
 	-- Share of the map area the frame fills, in both views (1 = all of it).
 	FitMargin = 1.0,
+	-- The home screen's map opens showing this share of Westeros from top to bottom (and keeps that
+	-- zoom when a house is picked); the game's map opens on the wide view.
+	HomeShare = 2 / 3,
 	-- How far out the map zooms, as a multiple of the view of all Westeros (1 = not past it).
 	MinZoomFactor = 1.0,
 	-- How far in the map zooms, in pixels per map unit: under the zoom at which a land tile would
@@ -149,6 +152,10 @@ MapConfig.RegionGlowCore = { color = Color3.fromRGB(255, 255, 255), thickness = 
 MapConfig.Selection = { color = Color3.fromRGB(250, 214, 110), thickness = 3 } :: Stroke
 -- The thin gold outline around the lands your house holds.
 MapConfig.OwnProvinces = { color = Color3.fromRGB(201, 165, 76), thickness = 1.5 } :: Stroke
+-- A house picked on the home screen: its lands get this thicker outline, and the other realms fade
+-- toward the sea by PickedFade.
+MapConfig.Picked = { color = Color3.fromRGB(250, 214, 110), thickness = 4 } :: Stroke
+MapConfig.PickedFade = 0.4
 
 -- The hovered duchy is lightened toward white by this share.
 MapConfig.HoverLighten = 0.22

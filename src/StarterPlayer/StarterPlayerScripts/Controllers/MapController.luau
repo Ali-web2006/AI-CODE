@@ -123,7 +123,7 @@ type Sub = {
 -- mode.
 type FeatureFill = { color: Color3, terrainColor: Color3, shown: Color3, wedges: { WedgePart } }
 
-type RealmLabel = { label: TextLabel, halo: UIStroke, size: number } -- size: sqrt of its area
+type RealmLabel = { label: TextLabel, halo: UIStroke, size: number, houseId: string } -- size: sqrt of its area
 -- repeatsDuchy: its duchy's name stands over the icon and is the same word.
 type LocationNode = { button: TextButton, label: TextLabel, garrison: TextLabel?, provinceId: string?, repeatsDuchy: boolean }
 type FeatureLabel = { label: TextLabel }
@@ -200,14 +200,15 @@ local wheelAnchor = Vector2.zero -- container-local point the wheel zooms about
 local wheelPoint = Vector2.zero -- the map point kept under it
 local cameraConnection: RBXScriptConnection? = nil
 local lastSize = Vector2.zero -- map area size (virtual px) the view was last laid out for
-local lastWide, lastWhole = 0, 0 -- the two views' zooms at that size
+local lastOpen, lastWhole = 0, 0 -- the two views' zooms at that size
 local wideCentre: Vector2? = nil -- where the wide view was when [ ] showed all of Westeros
 local lastMiddle = Vector2.zero -- middle of the uncovered map area when last laid out
 -- Screen px of the map area that panels lie over (the home screen's): the camera works in the rest.
 local insets = { left = 0, top = 0, right = 0, bottom = 0 }
 local modesPanel: Frame
 local zoomBox: Frame
-local previewHouseId: string? = nil -- a house looked at on the home screen: its lands are outlined
+local previewHouseId: string? = nil -- a house looked at on the home screen: its lands stand out
+local onHome = false -- the map is on the home screen, which opens closer than all of Westeros
 
 -- Helpers ----------------------------------------------------------------------------------------
 
@@ -228,11 +229,23 @@ local function shade(color: Color3, amount: number): Color3
 end
 
 -- The great house whose realm the province's holder belongs to: the holder, or its liege.
+-- The realm a house belongs to: its liege's, else its own.
+local function realmOf(houseId: string): string
+	local definition = Content.houses[houseId]
+	return if definition and definition.liege then definition.liege else houseId
+end
+
 local function paramountOf(sub: Sub): string
 	local view = options.store:province(sub.data.provinceId)
-	local holder = if view then view.ownerHouseId else sub.region.houseId
-	local definition = Content.houses[holder]
-	return if definition and definition.liege then definition.liege else holder
+	return realmOf(if view then view.ownerHouseId else sub.region.houseId)
+end
+
+local function faded(sub: Sub, color: Color3): Color3
+	local picked = previewHouseId
+	if picked == nil or paramountOf(sub) == realmOf(picked) then
+		return color
+	end
+	return color:Lerp(MapConfig.Sea, MapConfig.PickedFade)
 end
 
 -- The colour of the realm a province belongs to: its own region's while the region's great house
@@ -406,17 +419,19 @@ end
 -- On screen colours: the hovered duchy is lightened. The realm view stays one solid colour (the
 -- hover shows as the realm's glowing outline), and the atlas look tints the region instead.
 local function displayColor(sub: Sub): Color3
+	local color = faded(sub, sub.color)
 	if hovered(sub) and not atlasLook and (zoomedIn or mode ~= "houses") then
-		return sub.color:Lerp(Color3.new(1, 1, 1), MapConfig.HoverLighten)
+		return color:Lerp(Color3.new(1, 1, 1), MapConfig.HoverLighten)
 	end
-	return sub.color
+	return color
 end
 
 local function detailDisplayColor(sub: Sub): Color3
+	local color = faded(sub, sub.detail)
 	if hovered(sub) and zoomedIn and mode ~= "terrain" then
-		return sub.detail:Lerp(Color3.new(1, 1, 1), MapConfig.HoverLighten)
+		return color:Lerp(Color3.new(1, 1, 1), MapConfig.HoverLighten)
 	end
-	return sub.detail
+	return color
 end
 
 local function recolorSub(sub: Sub)
@@ -467,7 +482,7 @@ local function rebuildMine()
 			end
 		end
 	end
-	local key = table.concat(owned, ",")
+	local key = `{if previewHouseId then "picked " else ""}{table.concat(owned, ",")}`
 	if key == mineKey then
 		return
 	end
@@ -483,7 +498,7 @@ local function rebuildMine()
 		end
 	end
 	for _, path in Polygon.unionOutline(paths) do
-		outline(mineLayer, path, MapConfig.OwnProvinces)
+		outline(mineLayer, path, if previewHouseId then MapConfig.Picked else MapConfig.OwnProvinces)
 	end
 end
 
@@ -614,10 +629,17 @@ local function wholeZoom(): number
 	return math.max(height / (bounds.maxY - bounds.minY) * MapConfig.View.FitMargin, ZOOM_FLOOR)
 end
 
--- The wide view's zoom: the frame fills the map area's width (on a tall screen, its height).
+-- The wide view's zoom: the frame fills the uncovered width (on a tall screen, its height).
 local function wideZoom(): number
 	local bounds = MapConfig.View.Bounds
-	return math.max(viewSize().X / (bounds.maxX - bounds.minX) * MapConfig.View.FitMargin, wholeZoom())
+	local width = viewSize().X - insets.left - insets.right
+	return math.max(width / (bounds.maxX - bounds.minX) * MapConfig.View.FitMargin, wholeZoom())
+end
+
+-- The view a screen opens on, and that [ ] returns to: the wide view in the game, and about two
+-- thirds of Westeros on the home screen.
+local function openZoom(): number
+	return if onHome then wholeZoom() / MapConfig.View.HomeShare else wideZoom()
 end
 
 -- The zoom as a multiple of the wide view's, the unit of the zoom levels (MapConfig.Zoom).
@@ -696,8 +718,10 @@ local function styleForZoom()
 	for _, entry in realmLabels do
 		entry.label.Visible = not detailed
 		entry.label.TextSize = math.floor(math.clamp(entry.size * zoom * MapConfig.RealmTextScale, MapConfig.RealmTextMin, MapConfig.RealmTextMax) + 0.5)
-		entry.label.TextTransparency = faded
-		entry.halo.Transparency = MapConfig.HaloTransparency + (1 - MapConfig.HaloTransparency) * faded
+		local picked = previewHouseId
+		local dim = if picked and entry.houseId ~= realmOf(picked) then math.max(faded, MapConfig.PickedFade) else faded
+		entry.label.TextTransparency = dim
+		entry.halo.Transparency = MapConfig.HaloTransparency + (1 - MapConfig.HaloTransparency) * dim
 	end
 	duchyLabelLayer.Visible = detailed
 	local duchyText = math.floor(MapConfig.clamp(MapConfig.DuchyTextUnits, zoom, MapConfig.DuchyTextMin, MapConfig.DuchyTextMax) + 0.5)
@@ -951,33 +975,33 @@ end
 local function onResize()
 	local size = viewSize()
 	local previous = lastSize
-	local wasWide = math.abs(zoom - lastWide) < 1e-6
+	local wasOpen = math.abs(zoom - lastOpen) < 1e-6
 	local wasWhole = math.abs(zoom - lastWhole) < 1e-6
 	local middle = (lastMiddle - offset) / zoom
-	local previousWide, previousWhole = lastWide, lastWhole
-	lastSize, lastMiddle, lastWide, lastWhole = size, visibleMiddle(), wideZoom(), wholeZoom()
+	local previousOpen, previousWhole = lastOpen, lastWhole
+	lastSize, lastMiddle, lastOpen, lastWhole = size, visibleMiddle(), openZoom(), wholeZoom()
 	-- A flight on its way to one of the two views ends at that view's new zoom.
 	local current = flight
 	if current then
-		if math.abs(current.toZoom - previousWide) < 1e-6 then
-			current.toZoom = lastWide
+		if math.abs(current.toZoom - previousOpen) < 1e-6 then
+			current.toZoom = lastOpen
 		elseif math.abs(current.toZoom - previousWhole) < 1e-6 then
 			current.toZoom = lastWhole
 		end
 	end
 	if previous.X <= 0 or previous.Y <= 0 then
-		setView(boundsCentre(), wideZoom())
+		setView(boundsCentre(), openZoom())
 		return
 	end
-	setView(middle, if wasWide then wideZoom() elseif wasWhole then wholeZoom() else math.max(zoom, minZoom()))
+	setView(middle, if wasOpen then openZoom() elseif wasWhole then wholeZoom() else math.max(zoom, minZoom()))
 end
 
--- Flies to the wide view, centred on `point` (else on Westeros).
+-- Flies to the view the screen opens on, centred on `point` (else on Westeros).
 function MapController.showWide(point: Vector2?)
-	flyTo(point or boundsCentre(), wideZoom(), MapConfig.Camera.FlyTime)
+	flyTo(point or boundsCentre(), openZoom(), MapConfig.Camera.FlyTime)
 end
 
--- The [ ] button: all of Westeros at once, and again to go back to the wide view where it was.
+-- The [ ] button: all of Westeros at once, and again to go back to the opening view where it was.
 function MapController.toggleView()
 	local current = flight
 	if (if current then current.toZoom else zoom) <= wholeZoom() * 1.001 then
@@ -1004,7 +1028,7 @@ end
 
 -- The first view of a campaign: a flight to the house seat at Camera.StartZoom.
 function MapController.focusStart(provinceId: string)
-	MapController.focusProvince(provinceId, MapConfig.Camera.StartZoom * wideZoom())
+	MapController.focusProvince(provinceId, MapConfig.Camera.StartZoom * openZoom())
 end
 
 -- Centres the view on an army (where it is today, also on the road).
@@ -1458,7 +1482,7 @@ local function buildLabels()
 			local label, stroke = textLabel({ Name = `RealmLabel_{region.id}`, Text = name, TextColor3 = textColor, HaloThickness = 2, Parent = labelLayer }, halo)
 			label.AnchorPoint = Vector2.new(0.5, 0.5)
 			label.Position = scalePosition(spot.x, spot.y)
-			table.insert(realmLabels, { label = label, halo = stroke, size = math.sqrt(area) })
+			table.insert(realmLabels, { label = label, halo = stroke, size = math.sqrt(area), houseId = region.houseId })
 		end
 	end
 	duchyLabelLayer = layer("DuchyLabels", 9)
@@ -1864,14 +1888,15 @@ function MapController.mount(parent: Frame, mapOptions: Options)
 	container:GetPropertyChangedSignal("AbsoluteSize"):Connect(onResize)
 	MapController.setMode("houses")
 	-- The wide view, at once.
-	lastSize, lastMiddle, lastWide, lastWhole = viewSize(), visibleMiddle(), wideZoom(), wholeZoom()
-	flyTo(boundsCentre(), wideZoom(), 0)
+	lastSize, lastMiddle, lastOpen, lastWhole = viewSize(), visibleMiddle(), openZoom(), wholeZoom()
+	flyTo(boundsCentre(), openZoom(), 0)
 end
 
 -- Puts the one map inside `parent`. On the home screen (`home`) it shows the realms, without its
 -- map mode box.
 function MapController.moveTo(parent: GuiObject, home: boolean)
 	setHover(nil)
+	onHome = home
 	modesPanel.Visible = not home
 	if home then
 		MapController.setMode("houses")
@@ -1890,9 +1915,19 @@ function MapController.setInsets(left: number, top: number, right: number, botto
 	onResize()
 end
 
--- Outlines a house's lands, as your own are outlined (nil: back to your own).
+-- Looks at a house: its lands get a thick outline and the other realms fade (nil: back to normal,
+-- with your own lands outlined).
 function MapController.highlight(houseId: string?)
+	if previewHouseId == houseId then
+		return
+	end
 	previewHouseId = houseId
+	for _, sub in subs do
+		paint(sub.wedges, displayColor(sub))
+		paint(sub.detailWedges, detailDisplayColor(sub))
+	end
+	styledZoom = -1 -- the realm names fade with their land
+	styleForZoom()
 	rebuildMine()
 end
 
