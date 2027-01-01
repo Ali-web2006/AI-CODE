@@ -14,9 +14,12 @@
 local FlatTriangles = {}
 
 local THICKNESS = 0.05
--- Triangles are grown by this many units so neighbouring triangles overlap slightly and no
--- background shows through the seams between them.
-local OVERLAP = 0.06
+-- Each wedge is grown about its incentre, which moves all three of its edges outward by MARGIN
+-- units (less on a sliver, whose neighbours cover it) and none inward, so no background shows
+-- through the seams. Growing only the two short sides would tilt the long edge inward along part
+-- of its length: that left specks of sea all over the land.
+local MARGIN = 0.005
+local MAX_GROWTH = 0.01
 
 function FlatTriangles.setupViewport(viewport: ViewportFrame)
 	viewport.Ambient = Color3.new(1, 1, 1)
@@ -31,7 +34,9 @@ function FlatTriangles.topDownCFrame(cx: number, cy: number, pixelsPerUnit: numb
 	return CFrame.lookAt(Vector3.new(cx, distance, cy), Vector3.new(cx, 0, cy), Vector3.new(0, 0, -1))
 end
 
-local function newWedge(color: Color3): WedgePart
+-- A wedge for the right triangle with legs `height` (along `up`) and `depth` (along `back`) whose
+-- box is centred on `centre`, grown as above.
+local function newWedge(color: Color3, centre: Vector3, right: Vector3, up: Vector3, back: Vector3, height: number, depth: number): WedgePart
 	local wedge = Instance.new("WedgePart")
 	wedge.Anchored = true
 	wedge.CanCollide = false
@@ -42,6 +47,11 @@ local function newWedge(color: Color3): WedgePart
 	wedge.TopSurface = Enum.SurfaceType.Smooth
 	wedge.BottomSurface = Enum.SurfaceType.Smooth
 	wedge.Color = color
+	local inradius = (height + depth - math.sqrt(height * height + depth * depth)) / 2
+	local growth = 1 + math.min(MARGIN / inradius, MAX_GROWTH)
+	local incentre = centre + up * (inradius - height / 2) + back * (depth / 2 - inradius)
+	wedge.Size = Vector3.new(THICKNESS, height * growth, depth * growth)
+	wedge.CFrame = CFrame.fromMatrix(incentre + (centre - incentre) * growth, right, up, back)
 	return wedge
 end
 
@@ -75,16 +85,10 @@ function FlatTriangles.add(out: { WedgePart }, ax: number, ay: number, bx: numbe
 	local depth2 = math.abs(ac:Dot(back))
 
 	if depth1 > 1e-4 then
-		local w1 = newWedge(color)
-		w1.Size = Vector3.new(THICKNESS, altitude + OVERLAP, depth1 + OVERLAP)
-		w1.CFrame = CFrame.fromMatrix((a + b) / 2, right, up, back)
-		table.insert(out, w1)
+		table.insert(out, newWedge(color, (a + b) / 2, right, up, back, altitude, depth1))
 	end
 	if depth2 > 1e-4 then
-		local w2 = newWedge(color)
-		w2.Size = Vector3.new(THICKNESS, altitude + OVERLAP, depth2 + OVERLAP)
-		w2.CFrame = CFrame.fromMatrix((a + c) / 2, -right, up, -back)
-		table.insert(out, w2)
+		table.insert(out, newWedge(color, (a + c) / 2, -right, up, -back, altitude, depth2))
 	end
 end
 

@@ -2070,6 +2070,47 @@ if change then
 	check(store:myHouseId() == "lannister" and guiRoot().Root.Game.Visible, "another house can then be led")
 end
 
+-- No speck of sea between the land's triangles ----------------------------------------------------
+local function landCoverChecks()
+	local FlatTriangles = requirePath("StarterPlayer.StarterPlayerScripts.UI.FlatTriangles")
+	local Polygon = requirePath("ReplicatedStorage.Shared.Util.Polygon")
+	-- Inside a wedge: within its box, on the solid side of its slanted face.
+	local function inside(wedge, point): boolean
+		local at = wedge.CFrame:PointToObjectSpace(point)
+		local height, depth = wedge.Size.Y, wedge.Size.Z
+		local slack = 1e-3 -- units: float rounding; under 0.004 px at the closest zoom
+		return math.abs(at.Y) <= height / 2 + slack and math.abs(at.Z) <= depth / 2 + slack
+			and (at.Y * depth - at.Z * height) / math.sqrt(height * height + depth * depth) <= slack
+	end
+	local triangles, bare = 0, 0
+	for _, sub in MapData.subTerritories do
+		for _, path in sub.paths do
+			local list = Polygon.triangulate(path)
+			for i = 1, #list - 5, 6 do
+				local wedges = {}
+				FlatTriangles.add(wedges, list[i], list[i + 1], list[i + 2], list[i + 3], list[i + 4], list[i + 5], 0, roblox.Color3.new(1, 1, 1))
+				triangles += 1
+				for edge = 0, 2 do
+					local a, b = i + 2 * edge, i + 2 * ((edge + 1) % 3)
+					for step = 1, 19 do
+						local t = step / 20
+						local point = roblox.Vector3.new(list[a] + (list[b] - list[a]) * t, 0, list[a + 1] + (list[b + 1] - list[a + 1]) * t)
+						local covered = false
+						for _, wedge in wedges do
+							covered = covered or inside(wedge, point)
+						end
+						if not covered then
+							bare += 1
+						end
+					end
+				end
+			end
+		end
+	end
+	check(triangles > 3000 and bare == 0, `every edge of the land's {triangles} triangles is covered, so no sea shows through ({bare} bare points)`)
+end
+landCoverChecks()
+
 -- The lords' 3D figures ---------------------------------------------------------------------------
 local function figureChecks()
 	local CharacterFigure = requirePath("StarterPlayer.StarterPlayerScripts.UI.CharacterFigure")
