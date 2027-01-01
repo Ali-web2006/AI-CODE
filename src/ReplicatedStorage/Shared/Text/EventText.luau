@@ -168,6 +168,10 @@ function EventText.format(event: { [string]: any }, viewerHouseId: string?): (st
 			if data.houseId == viewerHouseId then "good" else "info"
 	elseif kind == "ProvinceLiberated" then
 		return `{provinceName(data.provinceId)} is free again.`, if data.houseId == viewerHouseId then "good" else "info"
+	elseif kind == "ArmyHeld" then
+		return `The {armyName(data)} is stopped at {provinceName(data.provinceId)}: the gate castle is held against it.`, "info"
+	elseif kind == "ArmyLanded" then
+		return `The {armyName(data)} has come ashore in {provinceName(data.provinceId)}.`, "info"
 	elseif kind == "ArmyUnpaid" then
 		return `Your treasury is in debt: {EventText.troops(data.troops)} unpaid men have deserted your armies.`, "bad"
 	elseif kind == "ArmyStarving" then

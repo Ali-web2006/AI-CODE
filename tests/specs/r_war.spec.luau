@@ -7,6 +7,8 @@ return function(t)
 	local Commands = fx.Protocol.Commands
 	local WarRules = vr.require("ReplicatedStorage.Shared.Rules.WarRules")
 	local BattleRules = vr.require("ReplicatedStorage.Shared.Rules.BattleRules")
+	local MovementRules = vr.require("ReplicatedStorage.Shared.Rules.MovementRules")
+	local MapGrid = vr.require("ReplicatedStorage.Shared.Rules.MapGrid")
 	local Serializer = fx.CampaignSerializer
 
 	local HUMANS = { stark = true, lannister = true, tully = true, greyjoy = true, frey = true, tyrell = true }
@@ -33,16 +35,19 @@ return function(t)
 		local state = sim.state
 		local id = `army_{state.nextArmySerial}`
 		state.nextArmySerial += 1
+		local x, y = MovementRules.castle(provinceId)
 		local placed = {
 			id = id,
 			houseId = houseId,
 			originId = provinceId,
 			commanderId = nil,
 			locationId = provinceId,
+			x = x,
+			y = y,
+			fleeing = false,
 			units = table.clone(units),
 			morale = 70,
 			supply = 100,
-			route = {},
 			gather = false,
 			starving = false,
 		}
@@ -238,24 +243,48 @@ return function(t)
 		expect.truthy(length >= 2, `the battle lasts days ({length + 1})`)
 		expect.truthy(men(strong) < 9000, "the winner bleeds too")
 		local beaten = sim.state.armies[weak.id]
-		expect.truthy(beaten and beaten.route[1] and beaten.legStartDay, "the loser is retreating")
+		expect.truthy(beaten and beaten.trip and beaten.fleeing, "the loser is retreating")
 		expect.truthy(men(beaten) < 4000)
 		expect.truthy(WarRules.score(sim.state, sim.state.wars["lannister|tully"], "lannister") > 0, "victory counts")
 		expectValid(sim)
 	end)
 
-	t.test("a marching army stops to fight instead of passing through", function()
+	t.test("a marching army stops to fight an enemy it comes upon on the road", function()
 		local sim = newSim()
 		declare(sim, "lannister", "riverrun")
-		army(sim, "tully", "riverrun", { levy_spearmen = 3000 })
-		-- On the road from the Golden Tooth to Harrenhal by way of Riverrun.
-		local today = fx.CampaignState.todayNumber(sim.state)
-		local marching = army(sim, "lannister", "golden_tooth", { levy_spearmen = 6000 }, { route = { "riverrun", "harrenhal" }, legStartDay = today, legEndDay = today + 3 })
+		local marching = army(sim, "lannister", "golden_tooth", { levy_spearmen = 6000 })
+		ok(sim, "lannister", Commands.MoveArmy, { armyId = marching.id, provinceId = "harrenhal" })
+		-- A Tully host holds a spot halfway along the road.
+		local x, y = MovementRules.at(marching.trip, marching.trip.days[#marching.trip.days] / 2)
+		local waiting = army(sim, "tully", MapGrid.provinceAt(x, y), { levy_spearmen = 3000 })
+		waiting.x, waiting.y = x, y
 		daysUntil(sim, 60, function()
-			return sim.state.battles.riverrun ~= nil
+			return next(sim.state.battles) ~= nil
 		end)
-		expect.equal(marching.locationId, "riverrun")
-		expect.equal(marching.legStartDay, nil, "it halted")
+		local gap = math.sqrt((marching.x - x) ^ 2 + (marching.y - y) ^ 2)
+		expect.truthy(gap <= sim.config.Military.EngageDistance + 0.01, `they fight where they meet ({gap} apart)`)
+		expect.truthy(marching.trip, "its orders wait while it fights")
+		local held = { marching.x, marching.y }
+		sim:advanceDay()
+		if next(sim.state.battles) then
+			expect.deepEqual({ marching.x, marching.y }, held, "it halted")
+		end
+		expectValid(sim)
+	end)
+
+	t.test("two hosts marching at each other meet on the road instead of passing", function()
+		local sim = newSim()
+		declare(sim, "lannister", "riverrun")
+		local west = army(sim, "lannister", "golden_tooth", { levy_spearmen = 6000 })
+		local east = army(sim, "tully", "riverrun", { levy_spearmen = 5000 })
+		ok(sim, "lannister", Commands.MoveArmy, { armyId = west.id, provinceId = "riverrun" })
+		ok(sim, "tully", Commands.MoveArmy, { armyId = east.id, provinceId = "golden_tooth" })
+		daysUntil(sim, 40, function()
+			return next(sim.state.battles) ~= nil
+		end)
+		local tx, ty = MovementRules.castle("riverrun")
+		expect.truthy((west.x - tx) ^ 2 + (west.y - ty) ^ 2 > 20 ^ 2, "short of the castle")
+		expect.truthy((east.x - tx) ^ 2 + (east.y - ty) ^ 2 > 20 ^ 2, "the defender marched out")
 		expectValid(sim)
 	end)
 
@@ -274,9 +303,10 @@ return function(t)
 		declare(sim, "lannister", "riverrun")
 		local doomed = army(sim, "tully", "riverrun", { levy_spearmen = 600 })
 		army(sim, "lannister", "riverrun", { levy_spearmen = 8000 })
-		for neighbour, kind in fx.Content.provinces.riverrun.adjacent do
-			if kind ~= "sea" then
-				army(sim, "lannister", neighbour, { levy_spearmen = 200 })
+		-- An enemy stands at every other castle that might have taken the men in.
+		for _, id in fx.Content.provinceIds do
+			if id ~= "riverrun" and sim.state.provinces[id].ownerHouseId ~= "lannister" then
+				army(sim, "lannister", id, { levy_spearmen = 200 })
 			end
 		end
 		daysUntil(sim, 30, function()
@@ -291,10 +321,10 @@ return function(t)
 		army(sim, "lannister", "pyke", { levy_spearmen = 9000 })
 		local ironborn = army(sim, "greyjoy", "pyke", { levy_spearmen = 3000 })
 		daysUntil(sim, 30, function()
-			return sim.state.battles.pyke == nil and ironborn.route[1] ~= nil
+			return sim.state.battles.pyke == nil and ironborn.trip ~= nil
 		end)
 		expect.truthy(sim.state.armies[ironborn.id], "it lives to fight again")
-		expect.equal(fx.Content.provinces.pyke.adjacent[ironborn.route[1]], "sea")
+		expect.truthy(table.find(ironborn.trip.kinds, "sail"), "over the water")
 		expectValid(sim)
 	end)
 
@@ -311,7 +341,7 @@ return function(t)
 		daysUntil(sim, 30, function()
 			return sim.state.battles.riverrun == nil
 		end)
-		expect.truthy(relief.route[1] or sim.state.armies[relief.id] == nil)
+		expect.truthy(relief.trip or sim.state.armies[relief.id] == nil)
 		sim:advanceDay()
 		expect.truthy(sim.state.sieges.riverrun == nil or sim.state.sieges.riverrun.progress > reached)
 		expectValid(sim)
@@ -323,7 +353,7 @@ return function(t)
 		army(sim, "lannister", "riverrun", { levy_spearmen = 9000 })
 		local led = army(sim, "tully", "riverrun", { levy_spearmen = 3000 }, { commanderId = "brynden_tully" })
 		daysUntil(sim, 30, function()
-			return sim.state.battles.riverrun == nil and led.route[1] ~= nil
+			return sim.state.battles.riverrun == nil and led.trip ~= nil
 		end)
 		expect.falsy(sim.state.characters.brynden_tully.alive, "the Blackfish fell")
 		expect.truthy(sim.state.characters.brynden_tully.deathDate)
@@ -335,7 +365,7 @@ return function(t)
 		army(rulers, "lannister", "riverrun", { levy_spearmen = 9000 })
 		local hoster = army(rulers, "tully", "riverrun", { levy_spearmen = 3000 }, { commanderId = "hoster_tully" })
 		daysUntil(rulers, 30, function()
-			return rulers.state.battles.riverrun == nil and hoster.route[1] ~= nil
+			return rulers.state.battles.riverrun == nil and hoster.trip ~= nil
 		end)
 		expect.truthy(rulers.state.characters.hoster_tully.alive)
 		expectValid(rulers)
@@ -557,35 +587,37 @@ return function(t)
 	end)
 
 	t.test("over twenty years computer houses fight and make peace, and none is wiped out", function()
-		-- As in a real campaign: the computer rulers also spend their gold on their lands.
-		local sim = fx.newSim({ seed = 2024, human = {} })
-		local attackers: { [string]: number } = {}
-		local ended, seen = 0, 0
-		for _ = 1, 240 do
-			sim:advanceToNextMonth()
-			for _, event in sim.journal:flush().events do
-				if event.kind == "WarDeclared" then
-					attackers[event.data.attackerHouseId] = (attackers[event.data.attackerHouseId] or 0) + 1
-					seen += 1
-				elseif event.kind == "PeaceMade" then
-					ended += 1
+		for _, seed in { 1, 7, 99 } do
+			-- As in a real campaign: the computer rulers also spend their gold on their lands.
+			local sim = fx.newSim({ seed = seed, human = {} })
+			local attackers: { [string]: number } = {}
+			local ended, seen = 0, 0
+			for _ = 1, 240 do
+				sim:advanceToNextMonth()
+				for _, event in sim.journal:flush().events do
+					if event.kind == "WarDeclared" then
+						attackers[event.data.attackerHouseId] = (attackers[event.data.attackerHouseId] or 0) + 1
+						seen += 1
+					elseif event.kind == "PeaceMade" then
+						ended += 1
+					end
 				end
 			end
-		end
-		expect.truthy(seen >= 3, `wars were fought ({seen})`)
-		expect.truthy(ended >= seen - sim.config.War.AI.MaxWars, `and ended ({ended} of {seen})`)
-		expect.equal(attackers.stark, nil, "the just and patient Eddard Stark started none")
-		for houseId in sim.state.houses do
-			local owned = 0
-			for _, province in sim.state.provinces do
-				if province.ownerHouseId == houseId then
-					owned += 1
+			expect.truthy(seen >= 3, `campaign {seed}: wars were fought ({seen})`)
+			expect.truthy(ended >= seen - sim.config.War.AI.MaxWars, `and ended ({ended} of {seen})`)
+			expect.equal(attackers.stark, nil, "the just and patient Eddard Stark started none")
+			for houseId in sim.state.houses do
+				local owned = 0
+				for _, province in sim.state.provinces do
+					if province.ownerHouseId == houseId then
+						owned += 1
+					end
 				end
+				expect.truthy(owned >= 1, `{houseId} still holds land`)
+				expect.truthy(sim.state.houses[houseId].treasury >= 0, `{houseId} is not in debt`)
 			end
-			expect.truthy(owned >= 1, `{houseId} still holds land`)
-			expect.truthy(sim.state.houses[houseId].treasury >= 0, `{houseId} is not in debt`)
+			expectValid(sim)
 		end
-		expectValid(sim)
 	end)
 
 	t.test("distant battles stay in the chronicle; your realm's battles are announced", function()

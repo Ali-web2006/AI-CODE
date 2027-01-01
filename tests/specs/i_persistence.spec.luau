@@ -3,9 +3,10 @@
 -- writers cannot overwrite newer data, and unavailable storage does not affect gameplay.
 
 return function(t)
-	local fx, expect = t.fx, t.expect
+	local fx, expect, vr = t.fx, t.expect, t.vr
 	local Codes = fx.Protocol.ResultCodes
 	local Commands = fx.Protocol.Commands
+	local MovementRules = vr.require("ReplicatedStorage.Shared.Rules.MovementRules")
 	local Serializer = fx.CampaignSerializer
 
 	local function jsonRoundTrip(value)
@@ -58,8 +59,8 @@ return function(t)
 		end
 	end)
 
-	-- A campaign with armies in every state: marching by land and by sea, waiting for ships,
-	-- gathering, leaderless, idle; plus emptied and refilling levy pools.
+	-- A campaign with armies in every state: marching, sailing, loading from an island without
+	-- ships enough, gathering, leaderless, idle; plus emptied and refilling levy pools.
 	local function campaignWithArmies()
 		local sim = fx.newSim({
 			seed = 77,
@@ -75,9 +76,10 @@ return function(t)
 		order(stark, Commands.SplitArmy, { armyId = "army_1" })
 		order(greyjoy, Commands.RaiseArmy, { provinceId = "pyke" })
 		order(greyjoy, Commands.RaiseArmy, { provinceId = "harlaw" })
-		order(greyjoy, Commands.MoveArmy, { armyId = "army_7", provinceId = "lannisport" })
-		order(greyjoy, Commands.MoveArmy, { armyId = "army_8", provinceId = "lannisport" })
-		for _ = 1, 4 do
+		local x, y = MovementRules.castle("lannisport")
+		order(greyjoy, Commands.SailArmy, { armyId = "army_7", x = x, y = y })
+		order(greyjoy, Commands.SailArmy, { armyId = "army_8", x = x, y = y })
+		for _ = 1, 6 do
 			sim:advanceDay()
 		end
 		sim.state.clock.paused = true -- loaded campaigns always start paused
@@ -87,8 +89,10 @@ return function(t)
 	t.test("a campaign with armies on the march round-trips exactly", function()
 		local sim = campaignWithArmies()
 		local armies = sim.state.armies
-		expect.truthy(armies.army_7.legStartDay ~= nil and armies.army_8.legStartDay == nil, "one fleet at sea, one army waiting")
-		expect.truthy(armies.army_2.gather and armies.army_2.legStartDay ~= nil, "levies marching to the rally")
+		local today = fx.CalendarDate.toDayNumber(sim.state.clock.date)
+		expect.equal(MovementRules.activity(armies.army_7, today), "sail", "one fleet at sea")
+		expect.equal(MovementRules.activity(armies.army_8, today), "load", "one army still loading its boats")
+		expect.truthy(armies.army_2.gather and armies.army_2.trip ~= nil, "levies marching to the rally")
 		expect.equal(armies.army_6.commanderId, nil, "a leaderless army")
 		local record = jsonRoundTrip(Serializer.serialize(sim.state, 1700000000, "stark"))
 		expect.equal(record.schemaVersion, sim.config.SchemaVersion)
@@ -157,18 +161,15 @@ return function(t)
 			{ "commander twice", function(r) r.campaign.armies.army_2.commanderId = r.campaign.armies.army_1.commanderId end, "already commands" },
 			{ "morale out of range", function(r) r.campaign.armies.army_1.morale = -1 end, "morale -1 is out of range" },
 			{ "supply not a number", function(r) r.campaign.armies.army_1.supply = "full" end, "morale or supply invalid" },
-			{ "route off the map", function(r) r.campaign.armies.army_2.route = { "atlantis" } end, "is not a province" },
-			{ "route not adjacent", function(r) r.campaign.armies.army_2.route = { "pyke" } end, "is not adjacent" },
-			{ "half a leg", function(r) r.campaign.armies.army_2.legEndDay = nil end, "only one leg day is set" },
-			{ "backwards leg", function(r) r.campaign.armies.army_2.legEndDay = r.campaign.armies.army_2.legStartDay end, "are invalid" },
-			{
-				"leg without route",
-				function(r)
-					r.campaign.armies.army_1.legStartDay = 1
-					r.campaign.armies.army_1.legEndDay = 2
-				end,
-				"has a leg but no route",
-			},
+			{ "off the map", function(r) r.campaign.armies.army_2.x = -5 end, "is off the map" },
+			{ "no position", function(r) r.campaign.armies.army_2.y = nil end, "position invalid" },
+			{ "came from nowhere", function(r) r.campaign.armies.army_2.cameFrom = "atlantis" end, "came from an unknown province" },
+			{ "trip not a trip", function(r) r.campaign.armies.army_2.trip = "east" end, "trip is malformed" },
+			{ "days out of order", function(r) r.campaign.armies.army_2.trip.days[2] = -1 end, "trip stretch 2 is invalid" },
+			{ "a point short", function(r) table.remove(r.campaign.armies.army_2.trip.points) end, "disagree" },
+			{ "unknown stretch", function(r) r.campaign.armies.army_2.trip.kinds[1] = "fly" end, "unknown trip stretch" },
+			{ "negative fare", function(r) r.campaign.armies.army_2.trip.fare = -1 end, "trip numbers are invalid" },
+			{ "bad fleeing flag", function(r) r.campaign.armies.army_1.fleeing = "yes" end, "flags invalid" },
 			{ "bad flag", function(r) r.campaign.armies.army_1.gather = "yes" end, "flags invalid" },
 			{ "levies missing", function(r) r.campaign.provinces.winterfell.levies = nil end, "province 'winterfell' is malformed" },
 			{ "negative levies", function(r) r.campaign.provinces.wolfswood.levies = -1 end, "levies -1 are outside" },
@@ -183,23 +184,61 @@ return function(t)
 		end
 	end)
 
+	-- An army as saves before schema 5 held it: a province and a route of provinces.
+	local function laneArmy(data, provinceId: string, route: { string }, legStart: number?, legEnd: number?)
+		data.x, data.y, data.trip, data.cameFrom, data.fleeing, data.landedDay = nil, nil, nil, nil, nil, nil
+		data.locationId, data.route, data.legStartDay, data.legEndDay = provinceId, route, legStart, legEnd
+	end
+
+	local function laneSave(sim, version: number)
+		local record = jsonRoundTrip(Serializer.serialize(sim.state, 1, nil))
+		record.schemaVersion = version
+		for _, data in record.campaign.armies do
+			laneArmy(data, data.locationId, {})
+		end
+		return record
+	end
+
+	local function castleOf(provinceId: string): { number }
+		local x, y = MovementRules.castle(provinceId)
+		return { x, y }
+	end
+
 	t.test("a march saved over a route that no longer exists stops before it", function()
 		local sim = campaignWithArmies()
-		local record = jsonRoundTrip(Serializer.serialize(sim.state, 1, nil))
-		record.schemaVersion = 2
+		local record = laneSave(sim, 2)
 		-- As saved before schema 3: one army marching Winterfell -> Barrowlands -> White Harbor, another
 		-- setting out over a removed route.
-		local army, other = record.campaign.armies.army_2, record.campaign.armies.army_1
-		army.locationId, army.route, army.legStartDay, army.legEndDay = "winterfell", { "barrowlands", "white_harbor" }, 3, 9
-		other.locationId, other.route, other.legStartDay, other.legEndDay = "riverrun", { "seagard" }, 3, 9
+		local today = fx.CalendarDate.toDayNumber(sim.state.clock.date)
+		laneArmy(record.campaign.armies.army_2, "winterfell", { "barrowlands", "white_harbor" }, today - 1, today + 900)
+		laneArmy(record.campaign.armies.army_1, "riverrun", { "seagard" }, today - 1, today + 900)
 		local result = Serializer.deserialize(record, sim.config)
 		expect.truthy(result.ok, `deserialize failed: {table.concat(result.errors, "; ")}`)
-		expect.deepEqual(result.state.armies.army_2.route, { "barrowlands" })
-		expect.equal(result.state.armies.army_2.legEndDay, 9)
-		expect.deepEqual(result.state.armies.army_1.route, {})
-		expect.equal(result.state.armies.army_1.legStartDay, nil)
-		expect.equal(result.state.armies.army_1.locationId, "riverrun")
-		expect.truthy(sim.config.SchemaVersion >= 3)
+		local marching, halted = result.state.armies.army_2, result.state.armies.army_1
+		local x, y = MovementRules.destination(marching.trip)
+		expect.deepEqual({ x, y }, castleOf("barrowlands"), "as far as the route that is left")
+		expect.equal(halted.trip, nil)
+		expect.deepEqual({ halted.x, halted.y }, castleOf("riverrun"))
+		expect.equal(sim.config.SchemaVersion, 5)
+	end)
+
+	t.test("a march saved on the old lanes resumes from its castle over the land", function()
+		local sim = campaignWithArmies()
+		local record = laneSave(sim, 4)
+		local today = fx.CalendarDate.toDayNumber(sim.state.clock.date)
+		-- Past halfway from Winterfell to White Harbor, on the way to Moat Cailin.
+		laneArmy(record.campaign.armies.army_2, "winterfell", { "white_harbor", "moat_cailin" }, today - 10, today + 2)
+		-- A fleet's voyage cannot be resumed on foot.
+		laneArmy(record.campaign.armies.army_7, "pyke", { "lannisport" }, today - 1, today + 8)
+		local result = Serializer.deserialize(record, sim.config)
+		expect.truthy(result.ok, `deserialize failed: {table.concat(result.errors, "; ")}`)
+		local army = result.state.armies.army_2
+		expect.equal(army.locationId, "white_harbor")
+		expect.deepEqual({ army.x, army.y }, castleOf("white_harbor"))
+		local x, y = MovementRules.destination(army.trip)
+		expect.deepEqual({ x, y }, castleOf("moat_cailin"))
+		expect.equal(result.state.armies.army_7.trip, nil)
+		expect.anyContains(result.warnings, "could not be resumed")
 	end)
 
 	t.test("a save loads after a retune lowered the pool, morale and supply maximums", function()

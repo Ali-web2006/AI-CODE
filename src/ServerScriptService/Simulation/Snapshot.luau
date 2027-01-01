@@ -10,8 +10,8 @@
 	audience. Every view is built per viewer through these functions, so later phases can hide
 	information (secrets, enemy treasuries, armies in the fog of war) by changing only this module.
 
-	Armies replicate their route and the day numbers of the current leg, never a position: the
-	client interpolates movement from those and clockView.dayNumber. Removed armies are listed in
+	Armies replicate where they stand and their trip: the client interpolates movement from the
+	trip and clockView.dayNumber. Removed armies are listed in
 	the delta's `removedArmies` (sorted ids), because a delta can only carry views of entities that
 	still exist.
 ]]
@@ -48,7 +48,7 @@ function Snapshot.clockView(state: GameTypes.CampaignState): { [string]: any }
 		speed = state.clock.speed,
 		paused = state.clock.paused,
 		lastProcessedMonthIndex = state.clock.lastProcessedMonthIndex,
-		-- CalendarDate.toDayNumber(date): the time base of army legStartDay/legEndDay.
+		-- CalendarDate.toDayNumber(date): the time base of army trips.
 		dayNumber = CalendarDate.toDayNumber(state.clock.date),
 	}
 end
@@ -158,9 +158,12 @@ function Snapshot.armyView(sim: SimContext, army: GameTypes.ArmyState): { [strin
 		troops = MilitaryRules.troops(army.units),
 		morale = army.morale,
 		supply = army.supply,
-		route = table.clone(army.route),
-		legStartDay = army.legStartDay,
-		legEndDay = army.legEndDay,
+		x = army.x,
+		y = army.y,
+		cameFrom = army.cameFrom,
+		trip = if army.trip then TableUtil.deepCopy(army.trip) else nil,
+		fleeing = army.fleeing,
+		landedDay = army.landedDay,
 		gather = army.gather,
 		starving = army.starving,
 		strength = MilitaryRules.strength(army.units, if commander then commander.skills.martial else nil, config),

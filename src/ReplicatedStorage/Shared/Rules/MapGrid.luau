@@ -448,6 +448,11 @@ function MapGrid.provinceAt(x: number, y: number): string?
 	return if cell then MapGrid.provinceOf(MapGrid.get(), cell) else nil
 end
 
+-- Whether a mountain wall or a closed corner stands between two provinces.
+function MapGrid.blocked(grid: Grid, a: string, b: string): boolean
+	return grid.blocked[blockKey(grid.index[a], grid.index[b])] == true
+end
+
 -- Every pair of provinces ("a b", a < b) that one step can take an army between.
 function MapGrid.crossings(grid: Grid): { [string]: boolean }
 	local found: { [string]: boolean } = {}

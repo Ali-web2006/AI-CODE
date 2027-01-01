@@ -23,7 +23,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DiplomacyRules = require(ReplicatedStorage.Shared.Rules.DiplomacyRules)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
-local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
 local Signal = require(ReplicatedStorage.Shared.Util.Signal)
 
 export type ChangeSet = {
@@ -217,21 +216,9 @@ function ReplicaStore.armiesOf(self: ReplicaStore, houseId: string): { { [string
 	return sortedArmies(self, "houseId", houseId)
 end
 
--- Armies located in a province (an army on the road is in the province it left), sorted by id.
--- Armies standing in a province, sorted by id. A marching army counts where the server puts it
--- (MilitaryRules.groundOf): where it left until halfway, then ahead.
+-- Armies in a province, sorted by id.
 function ReplicaStore.armiesIn(self: ReplicaStore, provinceId: string): { { [string]: any } }
-	local today = if self.campaign.clock then self.campaign.clock.dayNumber or 0 else 0
-	local here: { { [string]: any } } = {}
-	for _, army in self.campaign.armies or {} do
-		if MilitaryRules.groundOf(army, today) == provinceId then
-			table.insert(here, army)
-		end
-	end
-	table.sort(here, function(a, b)
-		return (a.id :: string) < b.id
-	end)
-	return here
+	return sortedArmies(self, "locationId", provinceId)
 end
 
 -- The player (or empty) controlling a house, from the replicated session roster.

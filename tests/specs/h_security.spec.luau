@@ -51,6 +51,12 @@ return function(t)
 			{ Commands.MoveArmy, { armyId = 1, provinceId = "moat_cailin" } },
 			{ Commands.MoveArmy, { armyId = "army-1", provinceId = "moat_cailin" } },
 			{ Commands.MoveArmy, { armyId = "army_1", provinceId = { "moat_cailin", "the_twins" } } },
+			{ Commands.MarchTo, { armyId = "army_1", x = 400 } },
+			{ Commands.MarchTo, { armyId = "army_1", x = "400", y = 500 } },
+			{ Commands.MarchTo, { armyId = "army_1", x = 0 / 0, y = 500 } },
+			{ Commands.MarchTo, { armyId = "army_1", x = math.huge, y = 500 } },
+			{ Commands.SailArmy, { armyId = "army_1", x = -1, y = 500 } },
+			{ Commands.SailArmy, { armyId = "army_1", x = 400, y = 500, fare = 0 } },
 			{ Commands.StopArmy, { armyId = { "army_1" } } },
 			{ Commands.SplitArmy, { armyId = "army_1", troops = 500 } },
 			{ Commands.SplitArmy, { armyId = 0 / 0 } },
@@ -147,11 +153,13 @@ return function(t)
 			table.insert(names, name)
 		end
 		table.insert(names, "Unknown")
-		local fields = { "provinceId", "targetHouseId", "houseId", "speed", "paused", "treasury", "armyId", "intoArmyId" }
+		local fields = { "provinceId", "targetHouseId", "houseId", "speed", "paused", "treasury", "armyId", "intoArmyId", "x", "y" }
 		local armyCommands = {
 			[Commands.RaiseArmy] = true,
 			[Commands.RaiseAllLevies] = true,
 			[Commands.MoveArmy] = true,
+			[Commands.MarchTo] = true,
+			[Commands.SailArmy] = true,
 			[Commands.StopArmy] = true,
 			[Commands.SplitArmy] = true,
 			[Commands.MergeArmies] = true,
@@ -205,6 +213,8 @@ return function(t)
 			Commands.RaiseArmy,
 			Commands.RaiseAllLevies,
 			Commands.MoveArmy,
+			Commands.MarchTo,
+			Commands.SailArmy,
 			Commands.StopArmy,
 			Commands.SplitArmy,
 			Commands.MergeArmies,
@@ -218,9 +228,15 @@ return function(t)
 			seed = (seed * 1103515245 + 12345) % 2147483648
 			return math.floor(seed / 65536) % n + 1
 		end
-		local function pick(field: string): string
+		local function pick(field: string): any
 			if field == "provinceId" then
 				return provinceIds[nextInt(#provinceIds)]
+			end
+			-- Points mostly on or near the realm, some out at sea.
+			if field == "x" then
+				return 150 + nextInt(650)
+			elseif field == "y" then
+				return 250 + nextInt(1100)
 			end
 			local armyIds = fx.TableUtil.sortedKeys(host.sim.state.armies)
 			table.insert(armyIds, "army_0")
@@ -232,7 +248,7 @@ return function(t)
 			local at: { [string]: string } = {}
 			for _, armyId in fx.TableUtil.sortedKeys(host.sim.state.armies) do
 				local army = host.sim.state.armies[armyId]
-				if army.houseId == "stark" and #army.route == 0 then
+				if army.houseId == "stark" and army.trip == nil then
 					if at[army.locationId] then
 						return armyId, at[army.locationId]
 					end
@@ -242,6 +258,8 @@ return function(t)
 			return nil, nil
 		end
 		local accepted = {}
+		local fares: { [string]: number } = {}
+		local VOYAGE = { [Commands.SailArmy] = true, [Commands.MarchTo] = true, [Commands.MoveArmy] = true, [Commands.StopArmy] = true }
 		for step = 1, 1500 do
 			controls.advance(0.5)
 			local name = names[nextInt(#names)]
@@ -256,11 +274,23 @@ return function(t)
 					payload = { armyId = first, intoArmyId = second }
 				end
 			end
+			local purses: { [string]: number } = {}
+			for houseId, house in host.sim.state.houses do
+				purses[houseId] = house.treasury
+			end
 			local ok, result = pcall(host.handleRequest, host, 1, name, payload)
 			expect.truthy(ok, `handleRequest threw for {name}: {tostring(result)}`)
 			expect.truthy(result.code ~= Codes.InternalError, `{name} failed on the server: {result.message}`)
 			if result.ok then
 				accepted[name] = (accepted[name] or 0) + 1
+			end
+			for houseId, house in host.sim.state.houses do
+				local change = house.treasury - purses[houseId]
+				if change ~= 0 then
+					-- Only a voyage costs gold (and calling one off gives the fare back).
+					expect.truthy(VOYAGE[name], `{name} changed {houseId}'s treasury by {change}`)
+					fares[houseId] = (fares[houseId] or 0) + change
+				end
 			end
 			if step % 10 == 0 then
 				host.sim:advanceDay()
@@ -272,10 +302,11 @@ return function(t)
 		for _, name in names do
 			expect.truthy((accepted[name] or 0) > 0, `some {name} orders were carried out`)
 		end
-		-- Five months passed: every gold change is a ledger entry (upkeep included).
+		-- Five months passed: every gold change is a ledger entry (upkeep included) or a fare.
 		local bookmark = fx.Content.getBookmark(fx.GameConfig.DefaultBookmarkId)
 		for houseId, house in host.sim.state.houses do
-			local expected = bookmark.houses[houseId].treasury
+			local expected = bookmark.houses[houseId].treasury + (fares[houseId] or 0)
+			expect.truthy((fares[houseId] or 0) <= 1e-6, `{houseId}: fares never create gold`)
 			for _, entry in house.ledger do
 				expected += entry.net
 			end

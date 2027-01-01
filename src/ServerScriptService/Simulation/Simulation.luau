@@ -30,6 +30,7 @@ local Diplomacy = require(script.Parent.Diplomacy)
 local Economy = require(script.Parent.Economy)
 local GameClock = require(script.Parent.GameClock)
 local Military = require(script.Parent.Military)
+local Movement = require(script.Parent.Movement)
 local SimContext = require(script.Parent.SimContext)
 local War = require(script.Parent.War)
 local WarAI = require(script.Parent.WarAI)
@@ -74,8 +75,9 @@ function Simulation.new(options: Options): Simulation
 			return false
 		end,
 		clock = GameClock.new(options.config.Clock),
-		-- Armies move first, then meet: battles and sieges.
+		-- Armies move first (and meet), then eat and are paid, then fight and besiege.
 		dailySystems = {
+			{ name = "Movement", run = Movement.processDay },
 			{ name = "Military", run = Military.processDay },
 			{ name = "War", run = War.processDay },
 			{ name = "WarAI", run = WarAI.processDay },

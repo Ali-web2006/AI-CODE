@@ -44,8 +44,9 @@ Today's (lanes): 39, 56, 82, sea 28; Pyke→Wolfswood sail 24.
 ## Order of work (tick when committed)
 
 - [x] War on a player pauses (solo) or slows (multiplayer), with a notice.
-- [ ] `Rules/MapGrid` (grid, barriers, roads, land and sea paths) with tests and calibration.
-- [ ] Server: positions and trips, contact battles, castle sieges, gates, sea trips, islands, AI,
-      save schema 5; movement tests rewritten.
+- [x] `Rules/MapGrid` (grid, barriers, roads, land and sea paths) with tests and calibration.
+- [x] Server: positions and trips (`Simulation/Movement`), contact battles and castle sieges
+      (`War`), gates, sea trips (`SailArmy`), islands, AI (`WarAI`), save schema 5; all specs pass
+      (243).
 - [ ] Client: arrows, dashes, flags, gate rings, bottom bar, Go by sea, marks, colours.
 - [ ] 20-year campaigns rerun, docs, verify, .rbxl and a short test list.

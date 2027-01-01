@@ -35,6 +35,8 @@ local commandModules = {
 	script.Parent.Commands.RaiseArmy,
 	script.Parent.Commands.RaiseAllLevies,
 	script.Parent.Commands.MoveArmy,
+	script.Parent.Commands.MarchTo,
+	script.Parent.Commands.SailArmy,
 	script.Parent.Commands.StopArmy,
 	script.Parent.Commands.SplitArmy,
 	script.Parent.Commands.MergeArmies,

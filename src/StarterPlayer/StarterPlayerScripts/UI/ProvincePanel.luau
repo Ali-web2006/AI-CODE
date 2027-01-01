@@ -40,28 +40,29 @@ type CallPlan = { armies: number, troops: number, withLevies: number }
 
 --[[
 	What "Call all levies here" would raise, as the server plans it (Military.checkRaiseAllLevies):
-	every province the house holds with at least MinArmySize levies raises an army if it can reach
-	the rally province, by land or, when the house's fleet can carry that levy, by sea.
+	every province the house holds with at least MinArmySize levies raises an army if it can march
+	to the rally province (nobody is put aboard ships without an order to sail).
 ]]
 local function callPlan(store: any, house: { [string]: any }, houseId: string, rallyId: string): CallPlan
 	local config = GameConfig.Military
-	local military: { [string]: any }? = house.military
-	local ships = if military then military.ships or 0 else 0
 	local plan: CallPlan = { armies = 0, troops = 0, withLevies = 0 }
+	local raising: { string } = {}
 	for _, provinceId in house.provinceIds do
 		local view = store:province(provinceId)
 		if view and MilitaryRules.holds(view, houseId) and (view.levies or 0) >= config.MinArmySize then
 			plan.withLevies += 1
-			local reachable = provinceId == rallyId
-			if not reachable then
-				local units = MilitaryRules.splitMen(view.levies, MilitaryRules.composition(houseId))
-				local canSail = ships >= MilitaryRules.shipsNeeded(view.levies, config)
-				reachable = MovementRules.findPath(provinceId, rallyId, units, canSail, config) ~= nil
-			end
-			if reachable then
-				plan.armies += 1
-				plan.troops += view.levies
-			end
+			table.insert(raising, provinceId)
+		end
+	end
+	-- One search from the rally finds every province with a way to it (marches run both ways).
+	local x, y = MovementRules.castle(rallyId)
+	local campaign = store.campaign
+	local world: MovementRules.World = { gates = MovementRules.hostileGates(campaign.provinces, campaign.wars or {}, WarRules.realmOf(houseId)) }
+	local reach = MovementRules.daysTo(x, y, raising, { levy_spearmen = 1 }, world, config)
+	for _, provinceId in raising do
+		if provinceId == rallyId or reach[provinceId] then
+			plan.armies += 1
+			plan.troops += store:province(provinceId).levies
 		end
 	end
 	return plan

@@ -91,6 +91,43 @@ return function(t)
 		end
 	end)
 
+	t.test("the grid's shortest paths are truly shortest", function()
+		local grid = MapGrid.get()
+		local source = grid.castle.riverrun
+		local weight = {}
+		for cell = 1, MapGrid.COLS * MapGrid.ROWS do
+			weight[cell] = 1 + (cell % 7) / 5
+		end
+		local dist = MapGrid.search(grid.land, { { cell = source, cost = 0 } }, weight)
+		-- Reference: relax every step until nothing improves.
+		local best = { [source] = 0 }
+		repeat
+			local changed = false
+			for cell = 1, MapGrid.COLS * MapGrid.ROWS do
+				if best[cell] then
+					for edge = grid.land.first[cell], grid.land.first[cell + 1] - 1 do
+						local next = grid.land.to[edge]
+						local total = best[cell] + grid.land.length[edge] * (weight[cell] + weight[next]) / 2
+						if not best[next] or total < best[next] - 1e-9 then
+							best[next] = total
+							changed = true
+						end
+					end
+				end
+			end
+		until not changed
+		local checked = 0
+		for cell = 1, MapGrid.COLS * MapGrid.ROWS do
+			if best[cell] then
+				expect.near(dist[cell], best[cell], 1e-6)
+				checked += 1
+			else
+				expect.equal(dist[cell], math.huge)
+			end
+		end
+		expect.truthy(checked > 3000)
+	end)
+
 	-- Marching -------------------------------------------------------------------------------------
 
 	t.test("march times stay close to what they were over the old lanes", function()

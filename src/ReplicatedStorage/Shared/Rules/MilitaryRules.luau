@@ -41,9 +41,6 @@ export type ArmyLike = {
 	originId: string,
 }
 
--- Travel-day results are integers; this absorbs floating-point noise such as 10.000000000000002
--- so a leg that is exactly N days is never rounded up to N + 1.
-local DAY_EPSILON = 1e-9
 
 local MilitaryRules = {}
 
@@ -166,41 +163,22 @@ function MilitaryRules.splitMen(total: number, fractions: { [string]: number }):
 	return result
 end
 
--- The province an army is in: a marching army is in the one it left until halfway along the leg,
--- then in the one it is heading for. Supply and disbanding go by this.
-function MilitaryRules.groundOf(army: { locationId: string, route: { string }, legStartDay: number?, legEndDay: number? }, dayNumber: number): string
-	local start, finish = army.legStartDay, army.legEndDay
-	if start ~= nil and finish ~= nil and 2 * dayNumber >= start + finish then
-		return army.route[1]
-	end
-	return army.locationId
-end
-
--- Aboard ships: on a sea leg.
-function MilitaryRules.atSea(army: { locationId: string, route: { string }, legStartDay: number? }): boolean
-	if army.legStartDay == nil or #army.route == 0 then
-		return false
-	end
-	local definition = Content.provinces[army.locationId]
-	return definition ~= nil and definition.adjacent[army.route[1]] == "sea"
-end
-
 -- A house holds a province it owns and no other house occupies: levies are raised there, its ships
 -- sail for that house, and disbanded men can go home to it.
 function MilitaryRules.holds(province: { ownerHouseId: string, occupierHouseId: string? }, houseId: string): boolean
 	return province.ownerHouseId == houseId and (province.occupierHouseId == nil or province.occupierHouseId == houseId)
 end
 
--- Men a disbanded army hands back at once: what the levy pool of the ground it stands on
--- (groundOf) can take, if the house holds it and the army is not aboard ships.
+-- Men a disbanded army hands back at once: what the levy pool of the province it stands in can
+-- take, if the house holds it and the army is not aboard ships.
 function MilitaryRules.returnedOnDisband(
-	army: { locationId: string, route: { string }, legStartDay: number? },
+	atSea: boolean,
 	ground: { ownerHouseId: string, occupierHouseId: string?, levies: number }?,
 	leviesMax: number,
 	troops: number,
 	houseId: string
 ): number
-	if ground == nil or MilitaryRules.atSea(army) or not MilitaryRules.holds(ground, houseId) then
+	if ground == nil or atSea or not MilitaryRules.holds(ground, houseId) then
 		return 0
 	end
 	return math.min(troops, math.max(0, leviesMax - ground.levies))
@@ -250,40 +228,6 @@ function MilitaryRules.armySpeed(units: Units): number
 		end
 	end
 	return if men > 0 then men / time else 1
-end
-
---[[
-	Days to travel from one province to an adjacent one; nil when they are not adjacent.
-	Land: distance / MarchUnitsPerDay * ConnectionCost[kind] * destination terrain.movementCost
-	      / army speed. Sea: distance / SailUnitsPerDay (terrain and unit speed do not matter).
-	Both are rounded up to whole days, at least 1. distance is the Euclidean distance between the
-	two provinces' map positions.
-]]
-function MilitaryRules.legDays(fromId: string, toId: string, units: Units, config: MilitaryConfig): number?
-	local from = Content.provinces[fromId]
-	local to = Content.provinces[toId]
-	if not from or not to then
-		return nil
-	end
-	local kind = from.adjacent[toId]
-	if kind == nil then
-		return nil
-	end
-	local dx = to.position.x - from.position.x
-	local dy = to.position.y - from.position.y
-	local distance = math.sqrt(dx * dx + dy * dy)
-	local days
-	if kind == "sea" then
-		days = distance / config.SailUnitsPerDay
-	else
-		local connectionCosts: { [string]: number } = config.ConnectionCost :: any
-		local terrain = Content.terrains[to.terrainId]
-		days = distance / config.MarchUnitsPerDay
-			* connectionCosts[kind]
-			* terrain.movementCost
-			/ MilitaryRules.armySpeed(units)
-	end
-	return math.ceil(math.max(1, days) - DAY_EPSILON)
 end
 
 -- Monthly gold upkeep of an army.

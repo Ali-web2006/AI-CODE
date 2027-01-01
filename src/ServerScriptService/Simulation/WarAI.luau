@@ -3,7 +3,9 @@
 	WarAI — how computer houses fight a war they are in. Every few days each one:
 	  * raises the levies it can afford to keep for a year, and joins its armies together;
 	  * sends each free army to its own land where the enemy stands, besieges or occupies, or, for
-	    the attacker, to the province the war is for, if the army is strong enough for what waits;
+	    the attacker, to the province the war is for, if the army is strong enough for what waits,
+	    taking an enemy gate castle first when one bars the way, and sailing only when there is no
+	    way overland or a much longer one;
 	  * (realm heads) dictates terms when winning, gives in when badly beaten, and seeks a white
 	    peace when the war drags on.
 	After a war it marches its armies home and disbands them, and it sends men home before it
@@ -44,6 +46,8 @@ local Commands = Protocol.Commands
 
 -- An army takes on an enemy at least this much of its own strength in men.
 local ODDS = 0.8
+-- Marches no longer than this are never compared with a voyage (days).
+local SHORT_MARCH = 45
 
 local WarAI = {}
 
@@ -124,25 +128,34 @@ local function muster(sim: SimContext, houseId: string)
 	end
 end
 
+local function apart(a: ArmyState, x: number, y: number): number
+	return math.sqrt((a.x - x) ^ 2 + (a.y - y) ^ 2)
+end
+
 local function mergeTogether(sim: SimContext, houseId: string)
-	local first: { [string]: string } = {}
+	local range = sim.config.Military.MergeRange
+	local kept: { ArmyState } = {}
 	for _, army in CampaignState.armiesOf(sim.state, houseId) do
 		if Military.isIdle(army) and not Military.engaged(sim, army) then
-			local into = first[army.locationId]
-			if into then
-				submit(sim, houseId, Commands.MergeArmies, { armyId = army.id, intoArmyId = into })
-			else
-				first[army.locationId] = army.id
+			local into: ArmyState? = nil
+			for _, other in kept do
+				if apart(army, other.x, other.y) <= range then
+					into = other
+					break
+				end
+			end
+			if not into or not submit(sim, houseId, Commands.MergeArmies, { armyId = army.id, intoArmyId = into.id }) then
+				table.insert(kept, army)
 			end
 		end
 	end
 end
 
--- Men of enemy realms standing in each province.
-local function enemiesStanding(sim: SimContext, realmId: string): { [string]: number }
+-- Men of enemy realms in each province, whether standing or passing.
+local function enemiesIn(sim: SimContext, realmId: string): { [string]: number }
 	local men: { [string]: number } = {}
 	for _, army in sim.state.armies do
-		if army.legStartDay == nil and WarRules.atWar(sim.state.wars, realmId, army.houseId) then
+		if not army.fleeing and WarRules.atWar(sim.state.wars, realmId, army.houseId) then
 			men[army.locationId] = (men[army.locationId] or 0) + MilitaryRules.troops(army.units)
 		end
 	end
@@ -152,7 +165,7 @@ end
 -- The provinces worth marching to, and the men an army needs there.
 local function targets(sim: SimContext, realmId: string): { [string]: number }
 	local state = sim.state
-	local enemies = enemiesStanding(sim, realmId)
+	local enemies = enemiesIn(sim, realmId)
 	local out: { [string]: number } = {}
 	for _, provinceId in Content.provinceIds do
 		local province = state.provinces[provinceId]
@@ -172,42 +185,88 @@ local function targets(sim: SimContext, realmId: string): { [string]: number }
 	return out
 end
 
+-- The nearest of `provinceIds` overland, and the days to it.
+local function nearest(sim: SimContext, army: ArmyState, provinceIds: { string }, world: MovementRules.World): (string?, number)
+	local days = MovementRules.daysTo(army.x, army.y, provinceIds, army.units, world, sim.config.Military)
+	local best: string? = nil
+	local bestDays = math.huge
+	for _, provinceId in provinceIds do
+		if days[provinceId] and days[provinceId] < bestDays then
+			best, bestDays = provinceId, days[provinceId]
+		end
+	end
+	return best, bestDays
+end
+
+-- Puts the army aboard for `provinceId` when the sea beats the land: no way overland, or one more
+-- than twice as long. Returns true when it sailed.
+local function trySail(sim: SimContext, houseId: string, army: ArmyState, provinceId: string, overland: number): boolean
+	if overland <= SHORT_MARCH then
+		return false
+	end
+	local x, y = MovementRules.castle(provinceId)
+	local check = Military.checkSail(sim, houseId, army.id, x, y)
+	if not check.ok or overland <= 2 * (check.days :: number) then
+		return false
+	end
+	return submit(sim, houseId, Commands.SailArmy, { armyId = army.id, x = x, y = y })
+end
+
 local function march(sim: SimContext, houseId: string)
+	local state = sim.state
+	local config = sim.config.Military
 	local realmId = WarRules.realmOf(houseId)
 	local wanted = targets(sim, realmId)
-	local armies = CampaignState.armiesOf(sim.state, houseId)
+	local armies = CampaignState.armiesOf(state, houseId)
 	local main: ArmyState? = nil
 	for _, army in armies do
 		if main == nil or MilitaryRules.troops(army.units) > MilitaryRules.troops(main.units) then
 			main = army
 		end
 	end
+	local gates = MovementRules.hostileGates(state.provinces, state.wars, realmId)
 	for _, army in armies do
 		if not Military.isIdle(army) or Military.engaged(sim, army) then
 			continue
 		end
 		local men = MilitaryRules.troops(army.units)
+		local castleX, castleY = MovementRules.castle(army.locationId)
+		local atCastle = apart(army, castleX, castleY) <= config.CastleRange
 		local here = wanted[army.locationId]
-		if here and men >= here then
+		if (here and men >= here) or (gates[army.locationId] and men > state.provinces[army.locationId].garrisonTroops) then
+			if not atCastle then
+				submit(sim, houseId, Commands.MoveArmy, { armyId = army.id, provinceId = army.locationId })
+			end
 			continue -- already where it is needed
 		end
-		local best: string? = nil
-		local bestDays = math.huge
-		local canSail = Military.shipsTotal(sim, houseId) >= MilitaryRules.shipsNeeded(men, sim.config.Military)
+		local world: MovementRules.World = { gates = gates, cameFrom = army.cameFrom }
+		local candidates: { string } = {}
 		for _, provinceId in TableUtil.sortedKeys(wanted) do
 			if men >= wanted[provinceId] and provinceId ~= army.locationId then
-				local path, days = MovementRules.findPath(army.locationId, provinceId, army.units, canSail, sim.config.Military)
-				if path and days < bestDays then
-					best, bestDays = provinceId, days
+				table.insert(candidates, provinceId)
+			end
+		end
+		local best, bestDays = nearest(sim, army, candidates, world)
+		-- An enemy gate castle in the way is taken first.
+		if not best then
+			for _, provinceId in candidates do
+				local x, y = MovementRules.castle(provinceId)
+				local gate = MovementRules.blockingGate(army.x, army.y, x, y, army.units, world, config)
+				if gate and gate ~= army.locationId and men > state.provinces[gate].garrisonTroops then
+					best, bestDays = nearest(sim, army, { gate }, world)
+					break
 				end
 			end
 		end
-		-- Too weak to go alone: join the main army.
-		if not best and main and main.id ~= army.id and main.locationId ~= army.locationId then
-			best = main.locationId
+		local destination = best or candidates[1]
+		if destination and trySail(sim, houseId, army, destination, if best then bestDays else math.huge) then
+			continue
 		end
 		if best then
 			submit(sim, houseId, Commands.MoveArmy, { armyId = army.id, provinceId = best })
+		elseif main and main.id ~= army.id and apart(army, main.x, main.y) > config.MergeRange then
+			-- Too weak to go alone: join the main army.
+			submit(sim, houseId, Commands.MarchTo, { armyId = army.id, x = main.x, y = main.y })
 		end
 	end
 end
@@ -238,6 +297,10 @@ end
 -- Armies left over from a war that has ended: home, then disbanded.
 local function standDown(sim: SimContext, houseId: string)
 	local state = sim.state
+	local owned: { string } = {}
+	for _, province in CampaignState.ownedProvinces(state, houseId) do
+		table.insert(owned, province.id)
+	end
 	for _, army in CampaignState.armiesOf(state, houseId) do
 		if not Military.isIdle(army) then
 			continue
@@ -246,19 +309,20 @@ local function standDown(sim: SimContext, houseId: string)
 			submit(sim, houseId, Commands.DisbandArmy, { armyId = army.id })
 			continue
 		end
-		local owned = CampaignState.ownedProvinces(state, houseId)
-		local canSail = Military.shipsTotal(sim, houseId) >= MilitaryRules.shipsNeeded(MilitaryRules.troops(army.units), sim.config.Military)
-		local best: string? = nil
-		local bestDays = math.huge
-		for _, province in owned do
-			local path, days = MovementRules.findPath(army.locationId, province.id, army.units, canSail, sim.config.Military)
-			if path and days < bestDays then
-				best, bestDays = province.id, days
-			end
-		end
+		local best = nearest(sim, army, owned, { cameFrom = army.cameFrom })
 		if best then
 			submit(sim, houseId, Commands.MoveArmy, { armyId = army.id, provinceId = best })
-		else
+			continue
+		end
+		local sailed = false
+		for _, provinceId in owned do
+			local x, y = MovementRules.castle(provinceId)
+			if submit(sim, houseId, Commands.SailArmy, { armyId = army.id, x = x, y = y }) then
+				sailed = true
+				break
+			end
+		end
+		if not sailed then
 			submit(sim, houseId, Commands.DisbandArmy, { armyId = army.id })
 		end
 	end

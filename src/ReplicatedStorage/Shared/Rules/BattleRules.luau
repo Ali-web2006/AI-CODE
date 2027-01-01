@@ -18,6 +18,8 @@ export type Fighter = {
 	supply: number,
 	-- The commander's martial skill; nil when nobody leads.
 	martial: number?,
+	-- Loading, unloading or lately landed from the sea.
+	weakened: boolean?,
 }
 
 export type Day = {
@@ -65,6 +67,7 @@ local function power(side: { Fighter }, enemy: { Fighter }, terrainId: string, r
 			else config.War.LeaderlessFactor
 		local spirit = 0.5 + army.morale / 200
 		local fed = if army.supply < config.War.LowSupply then config.War.LowSupplyFactor else 1
+		local ashore = if army.weakened then config.Military.LandedFactor else 1
 		-- Sorted order, so that floating point sums come out the same everywhere.
 		local ids: { string } = {}
 		for unitId in army.units do
@@ -79,7 +82,7 @@ local function power(side: { Fighter }, enemy: { Fighter }, terrainId: string, r
 				local against = counters[unit.class]
 				counter += share * (if against and against[class] then against[class] else 1)
 			end
-			sum += army.units[unitId] * unit.attack * gift(unitId, terrainId, regionId) * counter * leadership * spirit * fed
+			sum += army.units[unitId] * unit.attack * gift(unitId, terrainId, regionId) * counter * leadership * spirit * fed * ashore
 		end
 	end
 	return sum

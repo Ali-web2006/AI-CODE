@@ -16,7 +16,8 @@ local GameConfig = {}
 -- 2: armies, the army id counter and province levy and garrison pools.
 --- 3: march routes changed to match the map.
 --- 4: wars, truces, battles and sieges.
-GameConfig.SchemaVersion = 4
+--- 5: armies stand at points on the map and march freely (no more lane routes).
+GameConfig.SchemaVersion = 5
 
 GameConfig.DefaultBookmarkId = "long_summer_297"
 
@@ -212,9 +213,11 @@ GameConfig.Persistence = {
 	                      in the month) in the monthly settlement
 	Army speed          = men / sum over units (men / unit.speed): the head-count-weighted
 	                      harmonic mean, the pace of the army's average man
-	Land leg (days)     = ceil(max(1, distance / MarchUnitsPerDay * ConnectionCost[kind]
-	                      * destination terrain.movementCost / army speed))
-	Sea leg (days)      = ceil(max(1, distance / SailUnitsPerDay)) (no terrain, no unit speed)
+	Marching (days)     = over the hidden map grid (Rules/MovementRules): each step of the path
+	                      costs its length / MarchUnitsPerDay x the mean terrain.movementCost of its
+	                      two cells x RoadCost or OffRoadCost, / army speed
+	Voyage (days)       = march to a coast + loading (PortDays at a friendly port, else CoastDays)
+	                      + sea distance / SailUnitsPerDay + unloading + march on
 	Ships needed        = ceil(men / ShipCapacity)
 	Starting morale     = MoraleBase + head-count-weighted unit morale bonus, within [0, MoraleMax]
 	Strength (display)  = sum(men * (attack + defense) / 2) / 1000
@@ -237,10 +240,7 @@ GameConfig.Military = {
 	-- Gold per 1,000 raised men per month, times the unit's upkeep factor.
 	UpkeepPerThousandPerMonth = 1.5,
 	-- Map units per day for speed-1.0 troops.
-	MarchUnitsPerDay = 12,
-	-- Multiplier on travel days per connection kind. Sea legs are timed by SailUnitsPerDay alone;
-	-- the sea entry only keeps the table complete.
-	ConnectionCost = { road = 0.8, river = 1.0, pass = 1.6, wild = 1.5, sea = 1.0 },
+	MarchUnitsPerDay = 11.5,
 	-- Map units per day at sea; voyages ignore terrain and unit speed.
 	SailUnitsPerDay = 30,
 	-- Marching over the grid: days per map unit are multiplied by these on and off the roads.

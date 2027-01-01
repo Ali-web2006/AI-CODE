@@ -95,11 +95,13 @@ export type MapMode = "houses" | "realm" | "relations" | "wealth" | "terrain" | 
 export type Options = {
 	store: ReplicaStore.ReplicaStore,
 	getScale: () -> number,
-	onSelect: (provinceId: string?) -> (),
+	-- A click selects a province; `point` is where on the map (nil for its castle icon).
+	onSelect: (provinceId: string?, point: Vector2?) -> (),
 	-- A click on an army token.
 	onSelectArmy: (armyId: string) -> (),
-	-- A right-click on land: the province under the pointer (a march order for the selected army).
-	onCommand: (provinceId: string) -> (),
+	-- A right-click on land: the province and point under the pointer (a march order for the
+	-- selected army; no point for a castle icon).
+	onCommand: (provinceId: string, point: Vector2?) -> (),
 	-- A right-click on an army token (a march order to where that army stands).
 	onCommandArmy: (armyId: string) -> (),
 	isBlocked: () -> boolean, -- something modal covers the map: ignore wheel and pinch
@@ -1159,7 +1161,7 @@ local function rightClick(input: InputObject)
 	local point = mapPointAt(input.Position)
 	local sub = subAt(point.X, point.Y)
 	if sub then
-		options.onCommand(sub.data.provinceId)
+		options.onCommand(sub.data.provinceId, point)
 	end
 end
 
@@ -1264,7 +1266,7 @@ local function bindInput(dragCatcher: TextButton)
 				-- A click selects the province under the pointer; the sea clears the selection.
 				local point = mapPointAt(input.Position)
 				local sub = subAt(point.X, point.Y)
-				options.onSelect(if sub then sub.data.provinceId else nil)
+				options.onSelect(if sub then sub.data.provinceId else nil, point)
 			end
 		end
 	end)
@@ -1623,6 +1625,21 @@ local function buildLocations()
 		})
 		local icon = UI.create("Frame", { Name = "Icon", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Parent = button })
 		MapIcons.build(icon, location.type, MapConfig.Ink, MapConfig.Paper)
+		-- A gold ring marks a gate castle: enemies cannot pass it until they take it.
+		local province = provinceId and Content.provinces[provinceId]
+		if province and province.gate and location.name == province.holding.name then
+			local ring = UI.create("Frame", {
+				Name = "GateRing",
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.new(1, 14, 1, 14),
+				BackgroundTransparency = 1,
+				Active = false,
+				Parent = button,
+			})
+			UI.create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+			UI.stroke(ring, Colors.Gold, 2.5)
+		end
 		local label = textLabel({
 			Name = "Label",
 			Text = location.name,
@@ -2047,6 +2064,16 @@ end
 function MapController.select(provinceId: string?)
 	selectedId = provinceId
 	rebuildSelection()
+end
+
+-- Draws the routes of an order being chosen (nil clears them).
+function MapController.preview(plans: { any }?)
+	ArmyLayer.preview(plans)
+end
+
+-- Where an army is drawn now, in map units.
+function MapController.armyPoint(armyId: string): Vector2?
+	return ArmyLayer.pointOf(armyId)
 end
 
 -- Highlights an army's token and shows its route (nil clears the army selection).

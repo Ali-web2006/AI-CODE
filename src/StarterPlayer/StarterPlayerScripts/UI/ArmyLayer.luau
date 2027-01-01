@@ -1,38 +1,31 @@
 --!strict
 --[[
-	ArmyLayer — armies on the world map: one token per army and the dotted route of armies on the
-	march. MapController mounts it and owns the canvas, the view and the input; this module needs
-	only the small Surface interface below, and draws on two canvas layers of its own: Routes, with
-	Armies above it (both above the map labels).
+	ArmyLayer — armies on the world map: one flag per army and the road ahead of armies under way.
+	MapController mounts it and owns the canvas, the view and the input; this module needs only the
+	small Surface interface below, and draws on canvas layers of its own: Routes and Preview, with
+	Armies above them (all above the map labels).
 
-	Tokens. A token is a TextButton named Army_<armyId> with a constant on-screen size: a banner in
+	Flags. A token is a TextButton named Army_<armyId> with a constant on-screen size: a banner in
 	the house's map colour with a dark edge, the house crest (SigilView, low detail) and the troop
-	count in large bold figures. It is anchored at its bottom centre a little above the army's map
-	point, so the holding icon at that point stays visible; armies standing together stack upwards.
-	The selected army has a gold edge and is drawn in front. A press on a token starts a map drag
-	(and never selects the province underneath), a click selects the army, a right-click gives an
-	order against that army (surface.commandArmy: never the land drawn under the raised banner),
-	and hovering shows the army's tooltip. Each token remembers the house it was drawn for: when a
-	full snapshot or a session change (a load, or a return from the lobby) gives its army id to an
-	army of another house, the token is rebuilt, and tokens of armies that no longer exist go.
+	count in large bold figures, flying from a pole whose foot stands on the army's point. Armies
+	standing together stack upwards. The selected army has a gold edge and is drawn in front. A
+	press on a token starts a map drag (and never selects the province underneath), a click selects
+	the army, a right-click gives an order against that army (surface.commandArmy), and hovering
+	shows the army's tooltip. Each token remembers the house it was drawn for: when a full snapshot
+	or a session change gives its army id to an army of another house, the token is rebuilt, and
+	tokens of armies that no longer exist go.
 
-	Movement. The server replicates only the current leg (locationId -> route[1], legStartDay,
-	legEndDay) and the campaign day number; nothing changes while an army marches. The army's point
-	on a day is the linear interpolation along its leg (extrapolated into the next land leg, which
-	the server starts on the day of arrival). On every clock update a moving token tweens linearly
-	to its point n days ahead over those n days' real duration, n = max(1, ceil(ReplicationInterval
-	/ SecondsPerDay[speed])), so the next update arrives before the tween ends. A paused clock, a new
-	token and a full snapshot snap tokens into place instead. Targets are canvas scale positions
-	(plus a pixel lift), so panning and zooming never disturb a tween.
+	Movement. The server replicates where an army stands and its trip; its point on a day is read
+	off the trip (MovementRules.at). On every clock update a moving token tweens linearly to its
+	point n days ahead over those n days' real duration, n = max(1, ceil(ReplicationInterval /
+	SecondsPerDay[speed])). A paused clock, a new token and a full snapshot snap tokens into place.
+	Targets are canvas scale positions (plus a pixel lift), so panning and zooming never disturb a
+	tween.
 
-	Routes. For every army of the player's house with orders, and for the selected army, round dots
-	(plain inactive Frames, so clicks and hover fall through to the map) are laid every ~14 px on
-	screen from the army's point through each stop to the destination, which gets a chevron
-	(Path2D). The spacing follows the zoom in buckets, so a route is redrawn when the bucket, the
-	army's orders or its leg change; as days pass, the dots of the current leg behind the army are
-	hidden. A redraw reuses the route's dot frames, moving them and creating only the extra ones a
-	closer zoom needs (spares are hidden and kept), so zooming creates no instances once every
-	zoom level has been visited.
+	Routes. For every army of the player's house under way, and for the selected army, the road
+	ahead is drawn from the army's point: a solid red arrow where it marches and a dashed blue line
+	where it sails (Path2D, constant width on screen). A route is redrawn when the day, the trip or
+	the zoom bucket changes. The preview of an order being chosen is drawn the same way.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -41,7 +34,7 @@ local TweenService = game:GetService("TweenService")
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MapData = require(ReplicatedStorage.Shared.Data.World.MapData)
-local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
+local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
 local ReplicaStore = require(script.Parent.Parent.Controllers.ReplicaStore)
 local ArmyInfo = require(script.Parent.ArmyInfo)
 local Format = require(script.Parent.Format)
@@ -79,15 +72,9 @@ type Token = {
 	target: UDim2?, -- the position last assigned or tweened to
 }
 
-type LegDot = { dot: Frame, t: number }
-
 type Route = {
 	holder: Frame,
-	key: string, -- the orders, leg, zoom bucket and viewer it was drawn for
-	dots: { Frame }, -- every dot frame of the holder: the first `used` are drawn, the rest spare
-	used: number,
-	legDots: { LegDot }, -- dots on the current leg, with their share of it
-	progress: number, -- share of the current leg behind the army when the dots were last hidden
+	key: string, -- the trip, day, zoom bucket and viewer it was drawn for
 }
 
 local ArmyLayer = {}
@@ -98,27 +85,29 @@ local MAP_HEIGHT = MapData.height
 -- Tokens (virtual pixels, constant on screen).
 local TOKEN_WIDTH = 82
 local TOKEN_HEIGHT = 30
-local LIFT = 14 -- bottom of the lowest token above the army's point (the holding icon is 14 px)
 local STACK_GAP = 3
-local POLE_LENGTH = 6
+local POLE_LENGTH = 16 -- the lowest banner flies this far above the army's point
+local POLE_X = 4 -- the pole's place within the token
 local COUNT_TEXT_SIZE = 19
 local EDGE = Color3.fromRGB(28, 22, 18)
 local EDGE_THICKNESS = 1.5
 local SELECTED_THICKNESS = 2.5
 
 -- Routes.
-local DOT_SPACING = 14 -- on-screen pixels between dots
-local DOT_SIZE = 6
-local MAX_DOTS = 320 -- per route; the spacing widens beyond it
-local BUCKETS_PER_DOUBLING = 4 -- zoom buckets: the spacing stays within about 19% of DOT_SPACING
-local CHEVRON_LENGTH = 10
-local CHEVRON_HALF_WIDTH = 7
-local OWN_ROUTE = Colors.GoldBright
-local FOREIGN_ROUTE = Color3.fromRGB(226, 112, 96)
+local DASH = 11 -- on-screen pixels of a sea dash and of the gap after it
+local GAP = 7
+local MAX_DASHES = 90
+local BUCKETS_PER_DOUBLING = 4 -- zoom buckets: dashes stay within about 19% of their size
+local CHEVRON_LENGTH = 12
+local CHEVRON_HALF_WIDTH = 8
+local MARCH_COLOR = Color3.fromRGB(214, 66, 52)
+local SAIL_COLOR = Color3.fromRGB(124, 190, 255)
 
 local surface: Surface
 local armyLayer: Frame
 local routeLayer: Frame
+local previewLayer: Frame
+local previewPlans: { any } = {}
 local tokens: { [string]: Token } = {}
 local routes: { [string]: Route } = {}
 local selectedId: string? = nil
@@ -128,62 +117,23 @@ local wasPaused = true -- the clock's state at the last refresh
 
 -- Geometry -----------------------------------------------------------------------------------------
 
-local function pointOfProvince(provinceId: string?): Vector2?
-	local definition = provinceId and Content.provinces[provinceId]
-	return if definition then Vector2.new(definition.position.x, definition.position.y) else nil
-end
-
-local function lerp(a: Vector2, b: Vector2, t: number): Vector2
-	return a + (b - a) * t
-end
-
 local function length(v: Vector2): number
 	return math.sqrt(v.X * v.X + v.Y * v.Y)
 end
 
--- Share of the current leg already behind the army on `day` (0 when not marching).
-local function legProgress(army: { [string]: any }, day: number?): number
-	local start, finish = army.legStartDay, army.legEndDay
-	if day == nil or start == nil or finish == nil then
-		return 0
-	end
-	return math.clamp((day - start) / math.max(1, finish - start), 0, 1)
-end
-
---[[
-	The army's map point on `day`. Marching: along the current leg, then along the following land
-	legs, which the server starts on the day of arrival (a sea leg may wait for ships, so the point
-	stops at the port). Idle, waiting, or without a day number: its location.
-]]
+-- The army's map point on `day`.
 local function pointAt(army: { [string]: any }, day: number?): Vector2
-	local here = pointOfProvince(army.locationId) or Vector2.zero
-	local route: { string } = army.route
-	local start, finish = army.legStartDay, army.legEndDay
-	if #route == 0 or start == nil or finish == nil or day == nil then
-		return here
+	local trip = army.trip
+	if not trip or day == nil then
+		return Vector2.new(army.x, army.y)
 	end
-	local from, to = here, pointOfProvince(route[1]) or here
-	local index = 1
-	while day >= finish and index < #route do
-		local fromId, nextId = route[index], route[index + 1]
-		local definition = Content.provinces[fromId]
-		local days = MilitaryRules.legDays(fromId, nextId, army.units, GameConfig.Military)
-		if not definition or definition.adjacent[nextId] == "sea" or not days then
-			return to
-		end
-		start, finish = finish, finish + days
-		from, to = to, pointOfProvince(nextId) or to
-		index += 1
-	end
-	return lerp(from, to, math.clamp((day - start) / math.max(1, finish - start), 0, 1))
+	local x, y = MovementRules.at(trip, day - trip.depart)
+	return Vector2.new(x, y)
 end
 
--- Armies that stand together share a stack: idle or waiting ones by province, marching ones by leg.
-local function stackKey(army: { [string]: any }): string
-	if army.legStartDay ~= nil and #army.route > 0 then
-		return `{army.locationId}>{army.route[1]}@{army.legStartDay}`
-	end
-	return army.locationId
+-- Armies at about the same spot share a stack.
+local function stackKey(point: Vector2): string
+	return `{math.floor(point.X / 14)}:{math.floor(point.Y / 14)}`
 end
 
 local function sortedArmyIds(armies: { [string]: any }): { string }
@@ -214,7 +164,7 @@ local function createToken(army: { [string]: any }): Token
 	local textColor, halo = MapConfig.contrast(color)
 	local button = UI.create("TextButton", {
 		Name = `Army_{armyId}`,
-		AnchorPoint = Vector2.new(0.5, 1),
+		AnchorPoint = Vector2.new(0, 1),
 		Size = UDim2.fromOffset(TOKEN_WIDTH, TOKEN_HEIGHT),
 		BackgroundTransparency = 1,
 		Text = "",
@@ -267,17 +217,29 @@ local function createToken(army: { [string]: any }): Token
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
 		Parent = count,
 	})
-	-- A short staff from the lowest banner of a stack towards the army's point.
+	-- The pole of the lowest flag of a stack, down to the army's point.
 	local pole = UI.create("Frame", {
 		Name = "Pole",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 1),
-		Size = UDim2.fromOffset(2, POLE_LENGTH),
+		Position = UDim2.new(0, POLE_X, 1, -2),
+		Size = UDim2.fromOffset(3, POLE_LENGTH + 2),
 		BackgroundColor3 = EDGE,
 		BorderSizePixel = 0,
 		Active = false,
 		Parent = button,
 	})
+	local foot = UI.create("Frame", {
+		Name = "Foot",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 1),
+		Size = UDim2.fromOffset(7, 7),
+		BackgroundColor3 = color,
+		BorderSizePixel = 0,
+		Active = false,
+		Parent = pole,
+	})
+	UI.create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = foot })
+	UI.create("UIStroke", { Color = EDGE, Thickness = 1, Parent = foot })
 
 	button.InputBegan:Connect(function(input)
 		surface.beginDrag(input, true)
@@ -352,12 +314,12 @@ local function placeTokens(snapAll: boolean)
 		local army = armies[armyId]
 		local token = tokens[armyId]
 		if token then
-			local key = stackKey(army)
+			local key = stackKey(pointAt(army, today))
 			local index = stacks[key] or 0
 			stacks[key] = index + 1
 			local day = if paused or today == nil then today else today + ahead
 			local point = pointAt(army, day)
-			local target = UDim2.new(point.X / MAP_WIDTH, 0, point.Y / MAP_HEIGHT, -(LIFT + index * (TOKEN_HEIGHT + STACK_GAP)))
+			local target = UDim2.new(point.X / MAP_WIDTH, -POLE_X, point.Y / MAP_HEIGHT, -(POLE_LENGTH + index * (TOKEN_HEIGHT + STACK_GAP)))
 			token.pole.Visible = index == 0
 			if snapAll or token.target == nil then
 				snap(token, target)
@@ -379,36 +341,51 @@ local function bucketZoom(): number
 end
 
 local function routeShown(army: { [string]: any }): boolean
-	if #army.route == 0 then
+	if not army.trip then
 		return false
 	end
 	return army.id == selectedId or army.houseId == surface.store:myHouseId()
 end
 
-local function routeKey(army: { [string]: any }): string
+local function routeKey(army: { [string]: any }, today: number?): string
+	local trip = army.trip
 	return table.concat({
-		army.locationId,
-		table.concat(army.route, ","),
-		tostring(army.legStartDay),
-		tostring(army.legEndDay),
+		tostring(trip.depart),
+		tostring(#trip.days),
+		tostring(trip.points[#trip.points - 1]),
+		tostring(trip.points[#trip.points]),
+		tostring(today),
 		tostring(zoomBucket),
-		tostring(army.houseId == surface.store:myHouseId()),
 	}, "|")
 end
 
-local function newDot(holder: Frame): Frame
-	local frame = UI.create("Frame", {
-		Name = "Dot",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Size = UDim2.fromOffset(DOT_SIZE, DOT_SIZE),
-		BorderSizePixel = 0,
-		Active = false,
-		ZIndex = 1,
-		Parent = holder,
-	})
-	UI.create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = frame })
-	UI.create("UIStroke", { Color = EDGE, Thickness = 1, Transparency = 0.2, Parent = frame })
-	return frame
+local function at(point: Vector2, dx: number?, dy: number?): Path2DControlPoint
+	return Path2DControlPoint.new(UDim2.new(point.X / MAP_WIDTH, dx or 0, point.Y / MAP_HEIGHT, dy or 0))
+end
+
+-- A line through points, dark-edged, as two Path2Ds (several when too long for one).
+local function stroke(holder: Frame, points: { Path2DControlPoint }, color: Color3, thickness: number, name: string)
+	for index, style in { { color = EDGE, thickness = thickness + 2.5, z = 1 }, { color = color, thickness = thickness, z = 2 } } do
+		local first = Instance.new("Path2D")
+		local limit = first:GetMaxControlPoints()
+		local from = 1
+		while from < #points do
+			local to = if limit > 0 then math.min(#points, from + limit - 1) else #points
+			local chunk: { Path2DControlPoint } = {}
+			for i = from, to do
+				table.insert(chunk, points[i])
+			end
+			local path = if from == 1 then first else Instance.new("Path2D")
+			path.Name = if index == 1 then `{name}Edge` else name
+			path.Color3 = style.color
+			path.Thickness = style.thickness
+			path.Closed = false
+			path.ZIndex = style.z
+			path:SetControlPoints(chunk)
+			path.Parent = holder
+			from = to
+		end
+	end
 end
 
 -- An open chevron pointing along from -> to, with its tip on `to` (constant size on screen).
@@ -419,113 +396,93 @@ local function chevron(holder: Frame, from: Vector2, to: Vector2, color: Color3)
 	if size > 1e-6 then
 		dx, dy = direction.X / size, direction.Y / size
 	end
-	local function at(back: number, side: number): Path2DControlPoint
-		local ox = -dx * back - dy * side
-		local oy = -dy * back + dx * side
-		return Path2DControlPoint.new(UDim2.new(to.X / MAP_WIDTH, ox, to.Y / MAP_HEIGHT, oy))
+	local function wing(back: number, side: number): Path2DControlPoint
+		return at(to, -dx * back - dy * side, -dy * back + dx * side)
 	end
-	local points = { at(CHEVRON_LENGTH, CHEVRON_HALF_WIDTH), at(0, 0), at(CHEVRON_LENGTH, -CHEVRON_HALF_WIDTH) }
-	for index, style in { { color = EDGE, thickness = 5, z = 2 }, { color = color, thickness = 2.5, z = 3 } } do
-		local path = Instance.new("Path2D")
-		path.Name = if index == 1 then "ArrowEdge" else "Arrow"
-		path.Color3 = style.color
-		path.Thickness = style.thickness
-		path.Closed = false
-		path.ZIndex = style.z
-		path:SetControlPoints(points)
-		path.Parent = holder
-	end
+	stroke(holder, { wing(CHEVRON_LENGTH, CHEVRON_HALF_WIDTH), wing(0, 0), wing(CHEVRON_LENGTH, -CHEVRON_HALF_WIDTH) }, color, 3.5, "Arrow")
 end
 
---[[
-	Draws an army's route. Given the route drawn before (`previous`), it redraws in the same holder,
-	reusing its dot frames: they move to their new points, extra ones are created only when this
-	drawing needs more, and the rest are hidden as spares (named "Spare").
-]]
-local function drawRoute(army: { [string]: any }, previous: Route?): Route
-	local holder: Frame
-	local pool: { Frame }
-	if previous then
-		holder = previous.holder
-		pool = previous.dots
-		for _, child in holder:GetChildren() do
-			if child:IsA("Path2D") then
-				child:Destroy() -- the old chevron
-			end
-		end
-	else
-		holder = UI.create("Frame", {
-			Name = `Route_{army.id}`,
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Active = false,
-			Parent = routeLayer,
-		})
-		pool = {}
-	end
-	local used = 0
-	local function dot(point: Vector2, color: Color3): Frame
-		used += 1
-		local frame = pool[used]
-		if frame == nil then
-			frame = newDot(holder)
-			pool[used] = frame
-		end
-		frame.Name = "Dot"
-		frame.Position = surface.scalePosition(point.X, point.Y)
-		frame.BackgroundColor3 = color
-		frame.Visible = true
-		return frame
-	end
-	local color = if army.houseId == surface.store:myHouseId() then OWN_ROUTE else FOREIGN_ROUTE
-	local stops: { Vector2 } = { pointOfProvince(army.locationId) or Vector2.zero }
-	local total = 0
-	for _, stopId in army.route do
-		local point = pointOfProvince(stopId) or stops[#stops]
-		total += length(point - stops[#stops])
-		table.insert(stops, point)
-	end
-	-- Map units between dots: DOT_SPACING on screen at this zoom bucket, wider for very long routes.
-	local spacing = math.max(DOT_SPACING / bucketZoom(), total / MAX_DOTS)
-	local legDots: { LegDot } = {}
-	local offset = spacing * 0.6 -- distance into the segment of its first dot
-	for segment = 1, #stops - 1 do
-		local a, b = stops[segment], stops[segment + 1]
+-- Dashes along a line of map points; `spacing` is the zoom's map units per screen pixel.
+local function dashes(holder: Frame, points: { Vector2 }, spacing: number, drawn: number): number
+	local on, off = DASH * spacing, GAP * spacing
+	local into = 0 -- distance travelled into the current dash-and-gap
+	for segment = 1, #points - 1 do
+		local a, b = points[segment], points[segment + 1]
 		local span = length(b - a)
-		local last = segment == #stops - 1
-		-- Keep the last dots clear of the chevron.
-		local limit = if last then span - spacing * 0.6 else span
-		local distance = offset
-		while distance <= limit and span > 0 do
-			local t = distance / span
-			local frame = dot(lerp(a, b, t), color)
-			if segment == 1 then
-				table.insert(legDots, { dot = frame, t = t })
+		local travelled = 0
+		while travelled < span - 1e-6 and drawn < MAX_DASHES do
+			local inDash = into < on
+			local step = math.min(span - travelled, (if inDash then on else on + off) - into)
+			if inDash then
+				local from, to = a + (b - a) * (travelled / span), a + (b - a) * ((travelled + step) / span)
+				stroke(holder, { at(from), at(to) }, SAIL_COLOR, 3, "Dash")
+				drawn += 1
 			end
-			distance += spacing
+			travelled += step
+			into += step
+			if into >= on + off - 1e-6 then
+				into = 0
+			end
 		end
-		offset = distance - span
 	end
-	for index = used + 1, #pool do
-		pool[index].Name = "Spare"
-		pool[index].Visible = false
-	end
-	if #stops >= 2 then
-		chevron(holder, stops[#stops - 1], stops[#stops], color)
-	end
-	return { holder = holder, key = routeKey(army), dots = pool, used = used, legDots = legDots, progress = -1 }
+	return drawn
 end
 
--- Hides the current leg's dots that the army has already passed.
-local function hidePassedDots(route: Route, army: { [string]: any }, today: number?)
-	local progress = legProgress(army, today)
-	if progress == route.progress then
-		return
+-- Draws what is left of a trip after `elapsed` days: marching stretches solid, sea stretches dashed.
+local function drawTrip(holder: Frame, plan: { points: { number }, days: { number }, kinds: { string } }, elapsed: number)
+	local x, y, _, segment = MovementRules.at(plan, elapsed)
+	local here = Vector2.new(x, y)
+	local function point(i: number): Vector2
+		return Vector2.new(plan.points[2 * i - 1], plan.points[2 * i])
 	end
-	route.progress = progress
-	for _, entry in route.legDots do
-		entry.dot.Visible = entry.t > progress
+	local spacing = 1 / bucketZoom()
+	local drawn = 0
+	local previous = here
+	local run: { Vector2 } = { here }
+	local sea = plan.kinds[segment] == "sail"
+	local function flush()
+		if #run >= 2 then
+			if sea then
+				drawn = dashes(holder, run, spacing, drawn)
+			else
+				local controls = {}
+				for _, p in run do
+					table.insert(controls, at(p))
+				end
+				stroke(holder, controls, MARCH_COLOR, 3.5, "March")
+			end
+		end
 	end
+	for i = segment, #plan.kinds do
+		local kind = plan.kinds[i]
+		if kind == "load" or kind == "unload" then
+			continue
+		end
+		if (kind == "sail") ~= sea then
+			flush()
+			sea = kind == "sail"
+			run = { previous }
+		end
+		local nextPoint = point(i + 1)
+		if length(nextPoint - run[#run]) > 1e-3 then
+			table.insert(run, nextPoint)
+			previous = nextPoint
+		end
+	end
+	flush()
+	if #run >= 2 then
+		chevron(holder, run[#run - 1], run[#run], if sea then SAIL_COLOR else MARCH_COLOR)
+	end
+end
+
+local function routeHolder(parent: Frame, name: string): Frame
+	return UI.create("Frame", {
+		Name = name,
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Active = false,
+		Parent = parent,
+	})
 end
 
 local function destroyRoute(armyId: string)
@@ -549,13 +506,22 @@ local function updateRoutes(rebuildAll: boolean)
 	for _, armyId in sortedArmyIds(armies) do
 		local army = armies[armyId]
 		if routeShown(army) then
+			local key = routeKey(army, today)
 			local route = routes[armyId]
-			if route == nil or rebuildAll or route.key ~= routeKey(army) then
-				route = drawRoute(army, route)
-				routes[armyId] = route
+			if route == nil or rebuildAll or route.key ~= key then
+				destroyRoute(armyId)
+				local holder = routeHolder(routeLayer, `Route_{armyId}`)
+				drawTrip(holder, army.trip, (today or army.trip.depart) - army.trip.depart)
+				routes[armyId] = { holder = holder, key = key }
 			end
-			hidePassedDots(route :: Route, army, today)
 		end
+	end
+end
+
+local function drawPreview()
+	previewLayer:ClearAllChildren()
+	for index, plan in previewPlans do
+		drawTrip(routeHolder(previewLayer, `Preview_{index}`), plan, 0)
 	end
 end
 
@@ -564,7 +530,16 @@ end
 function ArmyLayer.mount(mapSurface: Surface)
 	surface = mapSurface
 	routeLayer = surface.layer("Routes", 10)
+	previewLayer = surface.layer("Preview", 10)
 	armyLayer = surface.layer("Armies", 11)
+end
+
+-- Draws the plans of an order being chosen (nil or empty clears them).
+function ArmyLayer.preview(plans: { any }?)
+	previewPlans = plans or {}
+	if surface then
+		drawPreview()
+	end
 end
 
 -- Applies replicated changes: creates, updates and removes tokens, moves them and redraws routes.
@@ -636,6 +611,7 @@ function ArmyLayer.setZoom(zoom: number)
 		zoomBucket = bucket
 		if surface then
 			updateRoutes(false)
+			drawPreview()
 		end
 	end
 end

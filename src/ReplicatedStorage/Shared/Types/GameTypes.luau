@@ -289,12 +289,20 @@ export type ProvinceState = {
 	garrisonTroops: number,
 }
 
+-- A march or voyage under way (Rules/MovementRules.Plan with its departure).
+export type Trip = {
+	points: { number }, -- x1, y1, x2, y2, ...
+	days: { number }, -- days from departure at which each point is reached
+	kinds: { string }, -- per stretch: "march" | "load" | "sail" | "unload"
+	depart: number, -- the day number at which days[1] falls; moved on while the army is held
+	fare: number, -- gold paid for a voyage, refunded if it is called off before sailing
+	ships: number, -- ships of the fleet it keeps busy until it has sailed
+}
+
 --[[
-	An army in the field. Movement is stored as a route plus the day numbers of the current leg, so
-	nothing changes between departure and arrival and clients interpolate the position themselves:
-	  in transit  legStartDay and legEndDay set: marching from locationId to route[1]
-	  waiting     both nil with a non-empty route: a sea leg is next and too few ships are free
-	  idle        both nil with an empty route
+	An army in the field. It stands at (x, y); while it has a trip the server and the clients work
+	out where it is from the trip and the day. locationId is the province it stands in (while at
+	sea, the one it sailed from).
 ]]
 export type ArmyState = {
 	id: string, -- "army_<serial>"
@@ -302,17 +310,20 @@ export type ArmyState = {
 	-- Province the army was raised in; names it ("Army of <holding name>").
 	originId: string,
 	commanderId: string?,
-	-- Where the army is; while in transit, the province it left.
 	locationId: string,
+	x: number,
+	y: number,
+	-- The province it came into this one from: the only way back out of an enemy gate castle.
+	cameFrom: string?,
+	trip: Trip?,
+	-- Broken in battle and running: it fights nobody and takes no orders until it arrives.
+	fleeing: boolean,
+	-- The day it last came ashore.
+	landedDay: number?,
 	-- unitId -> men (integers > 0; never empty).
 	units: { [string]: number },
 	morale: number, -- integer 0..MoraleMax
 	supply: number, -- integer 0..SupplyMax
-	-- Remaining stops; route[1] is the next province. Empty when idle.
-	route: { string },
-	-- CalendarDate.toDayNumber when the current leg (locationId -> route[1]) began and ends.
-	legStartDay: number?,
-	legEndDay: number?,
 	-- Merge into an idle army of the same house on arrival (armies answering a call to arms).
 	gather: boolean,
 	-- Supply has run out (set once, so the starvation event fires once).
@@ -361,13 +372,17 @@ export type WarState = {
 	offers: { [string]: string },
 }
 
--- A battle under way in a province, between the standing armies of two realms.
+-- A battle under way, kept under the province it began in.
 export type BattleState = {
 	attacker: string,
 	defender: string,
 	startDay: number,
 	attackerLost: number,
 	defenderLost: number,
+	-- Where it is fought, and the armies in it.
+	x: number,
+	y: number,
+	armies: { [string]: boolean },
 }
 
 export type SiegeState = {

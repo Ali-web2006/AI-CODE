@@ -1031,54 +1031,65 @@ click(token)
 check(armyPanel.Visible and edge(token) > 2, "a click on the token selects the army again")
 click(findByText("Move…", "TextButton"))
 pressLand(screenAt(moatCailin.x, moatCailin.y))
-army = store:army("army_1")
-check(countRequests(Commands.MoveArmy) == 1 and army.route[#army.route] == "moat_cailin" and army.legEndDay ~= nil, "a click on land in move mode sends MoveArmy to Moat Cailin")
-check(armyPanel.Visible, "the click did not select the province instead")
-check(findContaining("Marching to Moat Cailin — arrives in 27 days") ~= nil, "the Military tab shows the marching order")
-check(findContaining("marches to Moat Cailin (27 days)") ~= nil, "the order is confirmed in a toast")
-check(findByText("Move…", "TextButton") ~= nil, "move mode ended with the order")
-local route = mapRoot:FindFirstChild("Route_army_1", true)
-check(route ~= nil and route:FindFirstChild("Dot") ~= nil and route:FindFirstChild("Arrow") ~= nil, "a dotted route with an arrowhead leads to Moat Cailin")
-
--- Zooming redraws the route with the dot spacing of the new zoom, reusing its dot frames.
-local function routeDots()
-	local holder = mapRoot:FindFirstChild("Route_army_1", true)
-	local shown, frames = 0, 0
-	for _, child in (if holder then reals[holder]:GetChildren() else {}) do
-		if child.ClassName == "Frame" then
-			frames += 1
-			if child.Name == "Dot" then
-				shown += 1
-			end
-		end
+local MovementRules = requirePath("ReplicatedStorage.Shared.Rules.MovementRules")
+local function boundFor(marcher, provinceId: string): boolean
+	if not marcher or not marcher.trip then
+		return false
 	end
-	return shown, frames, holder
+	local x, y = MovementRules.destination(marcher.trip)
+	local cx, cy = MovementRules.castle(provinceId)
+	return math.abs(x - cx) < 0.01 and math.abs(y - cy) < 0.01
 end
-local firstDot = route:FindFirstChild("Dot")
-local dotsBefore = routeDots()
-click(findByText("+", "TextButton"))
-click(findByText("+", "TextButton"))
-settle()
-local dotsZoomed, framesZoomed, zoomedHolder = routeDots()
-check(dotsZoomed > dotsBefore and zoomedHolder == route and route:FindFirstChild("Dot") == firstDot, `zooming in redraws the route in place with closer dots ({dotsBefore} -> {dotsZoomed})`)
-click(findByText("-", "TextButton"))
-click(findByText("-", "TextButton"))
-settle()
-local dotsBack, framesBack, backHolder = routeDots()
-check(dotsBack == dotsBefore and framesBack == framesZoomed and backHolder == route, "zooming out again hides the extra dots without creating or destroying any")
-route = backHolder
-
--- Time: resume, run two months at speed 3, pause. Ten days in, the army is on its first leg
--- (Winterfell to White Harbor, 13 days) and the dots it has passed are hidden.
-local function hiddenDots(): number
-	local holder = mapRoot:FindFirstChild("Route_army_1", true)
-	local hidden = 0
-	for _, child in (holder and reals[holder]:GetChildren() or {}) do
-		if child.Name == "Dot" and child.Visible == false then
-			hidden += 1
-		end
+local function daysFor(marcher): number
+	return math.ceil(marcher.trip.depart + marcher.trip.days[#marcher.trip.days] - store.campaign.clock.dayNumber - 1e-6)
+end
+local function marchBar()
+	return mapRoot.Parent:FindFirstChild("MarchBar")
+end
+check(marchBar() ~= nil and countRequests(Commands.MoveArmy) == 0 and findContaining("Winterfell to Moat Cailin") ~= nil, "a click on land in move mode shows the ways there, ordering nothing yet")
+check(findContaining("days, no gold") ~= nil and findByText("Go by sea", "TextButton") ~= nil, "on foot with its days, and the sea apart")
+local preview = mapRoot:FindFirstChild("Preview", true)
+check(preview ~= nil and preview:FindFirstChild("March", true) ~= nil, "the road is previewed on the map")
+click(findByText("March", "TextButton"))
+army = store:army("army_1")
+check(countRequests(Commands.MoveArmy) == 1 and boundFor(army, "moat_cailin"), "March sends the army to Moat Cailin")
+check(armyPanel.Visible, "the click did not select the province instead")
+local marchDays = daysFor(army)
+check(findContaining(`Marching to Moat Cailin — arrives in {marchDays} days`) ~= nil, "the Military tab shows the marching order")
+check(findContaining(`marches to Moat Cailin ({marchDays} days)`) ~= nil, "the order is confirmed in a toast")
+check(findByText("Move…", "TextButton") ~= nil and marchBar() == nil and preview:FindFirstChild("March", true) == nil, "move mode, bar and preview ended with the order")
+local rings = 0
+for provinceId, definition in Content.provinces do
+	local button = definition.gate and mapRoot:FindFirstChild(`Province_{provinceId}`, true)
+	if button and button:FindFirstChild("GateRing") then
+		rings += 1
 	end
-	return hidden
+end
+check(rings == 5, `the five gate castles are ringed in gold ({rings})`)
+local route = mapRoot:FindFirstChild("Route_army_1", true)
+check(route ~= nil and route:FindFirstChild("March") ~= nil and route:FindFirstChild("Arrow") ~= nil and route:FindFirstChild("Dash") == nil, "a solid arrow leads to Moat Cailin")
+click(findByText("+", "TextButton"))
+click(findByText("+", "TextButton"))
+click(findByText("-", "TextButton"))
+click(findByText("-", "TextButton"))
+settle()
+route = mapRoot:FindFirstChild("Route_army_1", true)
+check(route ~= nil and route:FindFirstChild("March") ~= nil and route:FindFirstChild("Arrow") ~= nil, "zooming redraws the arrow")
+
+-- Time: resume, run two months at speed 3, pause. Ten days in, the army is on the road and the
+-- arrow starts where it has got to.
+local function routeStartsAtArmy(): boolean
+	local holder = mapRoot:FindFirstChild("Route_army_1", true)
+	local line = holder and holder:FindFirstChild("March")
+	local marching = store:army("army_1")
+	if not line or not marching.trip then
+		return false
+	end
+	local x, y = MovementRules.at(marching.trip, store.campaign.clock.dayNumber - marching.trip.depart)
+	local first = line:GetControlPoints()[1].Position
+	local home = Content.provinces.winterfell.position
+	return math.abs(first.X.Scale - x / MapData.width) < 1e-5 and math.abs(first.Y.Scale - y / MapData.height) < 1e-5
+		and math.abs(y - home.y) > 40
 end
 local marchStart = store.campaign.clock.dayNumber
 click(findByText("Resume", "TextButton"))
@@ -1091,8 +1102,8 @@ for _ = 1, 60 * 6 do
 	if not midMarchChecked and store.campaign.clock.dayNumber >= marchStart + 10 then
 		midMarchChecked = true
 		local marching = store:army("army_1")
-		check(marching.locationId == "winterfell" and marching.route[1] == "white_harbor" and hiddenDots() > 0, "mid-march, the dots behind the army are hidden")
-		local left = 27 - (store.campaign.clock.dayNumber - marchStart)
+		check(marching.trip ~= nil and routeStartsAtArmy(), "mid-march, the arrow starts where the army has got to")
+		local left = marchDays - (store.campaign.clock.dayNumber - marchStart)
 		check(findContaining(`Marching to Moat Cailin — arrives in {left} days`) ~= nil, `and the arrival estimate counts down ({left} days left)`)
 	end
 end
@@ -1104,10 +1115,10 @@ check(store.campaign.clock.paused == true, "the campaign is paused")
 
 -- The march ended: the army stands at Moat Cailin and its route is gone.
 army = store:army("army_1")
-check(army ~= nil and army.locationId == "moat_cailin" and #army.route == 0, "the army reached Moat Cailin")
-check(mapRoot:FindFirstChild("Route_army_1", true) == nil, "its route dots are gone on arrival")
+check(army ~= nil and army.locationId == "moat_cailin" and army.trip == nil, "the army reached Moat Cailin")
+check(mapRoot:FindFirstChild("Route_army_1", true) == nil, "its arrow is gone on arrival")
 token = mapRoot:FindFirstChild("Army_army_1", true)
-check(math.abs(token.Position.X.Scale - moatCailin.x / MapData.width) < 1e-5, "paused, the token stands at Moat Cailin")
+check(math.abs(token.Position.X.Scale - army.x / MapData.width) < 1e-5 and math.abs(army.x - moatCailin.x) < 20, "paused, the flag stands at Moat Cailin")
 check(findContaining("Idle at Moat Cailin") ~= nil, "the Military tab shows the army idle at Moat Cailin")
 
 -- The Military map mode and the top bar.
@@ -1143,11 +1154,11 @@ check(mapRoot:FindFirstChild("Army_army_2", true) == nil, "the merged army's tok
 local moves = countRequests(Commands.MoveArmy)
 pressLand(screenAt(winterfell.x, winterfell.y), roblox.Enum.UserInputType.MouseButton2)
 army = store:army("army_1")
-check(countRequests(Commands.MoveArmy) == moves + 1 and army.route[#army.route] == "winterfell" and #army.route == 2, "a right-click on land marches the selected army there")
+check(countRequests(Commands.MoveArmy) == moves + 1 and boundFor(army, "winterfell"), "a right-click on a castle marches the selected army there")
 check(mapRoot:FindFirstChild("Route_army_1", true) ~= nil, "the new route is drawn")
 click(findByText("Stop", "TextButton"))
 army = store:army("army_1")
-check(#army.route == 1, "Stop halts the army at the end of its current leg")
+check(army.trip == nil, "Stop halts the army where it is")
 
 clock.now += 3
 local leviesBefore = store:house("stark").military.levies
@@ -1187,7 +1198,7 @@ click(findByText(`Raise levies here ({EventText.troops(whiteHarborLevies)} men)`
 check(store:army("army_3") ~= nil, "a second army is raised at White Harbor")
 click(mapRoot:FindFirstChild("Army_army_3", true))
 pressLand(screenAt(winterfell.x, winterfell.y), roblox.Enum.UserInputType.MouseButton2)
-check(#store:army("army_3").route > 0, "and sent towards Winterfell")
+check(store:army("army_3").trip ~= nil, "and sent towards Winterfell")
 check(edge(mapRoot:FindFirstChild("Army_army_3", true)) > 2, "the clicked token is the selected one")
 pressLand(screenAt(moatCailin.x, moatCailin.y))
 check(edge(mapRoot:FindFirstChild("Army_army_3", true)) < 2 and findContaining("of Moat Cailin ·") ~= nil, "a left click on the map selects the province and lets go of the army")
@@ -1231,7 +1242,7 @@ check(store:army("army_4") ~= nil and army4Token ~= nil, "a third army is raised
 click(army3Token)
 rightClickToken(army4Token, whiteHarbor.x, whiteHarbor.y)
 local army3 = store:army("army_3")
-check(countRequests(Commands.MoveArmy) == ordersNow + 1 and army3.route[#army3.route] == "moat_cailin", "a right-click on another army's token marches the selected army to that army's province")
+check(countRequests(Commands.MoveArmy) == ordersNow + 1 and boundFor(army3, "moat_cailin"), "a right-click on another army's token marches the selected army to where that army stands")
 clock.now += 3
 click(army4Token)
 click(findByText("Disband…", "TextButton"))
@@ -1278,7 +1289,7 @@ for _, node in reals[mapRoot]:GetDescendants() do
 		tokenCount += 1
 	end
 end
-check(loadedArmy ~= nil and #loadedArmy.route > 0 and mapRoot:FindFirstChild("Army_army_3", true) ~= nil and tokenCount == 1, "after loading, the marching army's token is back (and only it)")
+check(loadedArmy ~= nil and loadedArmy.trip ~= nil and mapRoot:FindFirstChild("Army_army_3", true) ~= nil and tokenCount == 1, "after loading, the marching army's token is back (and only it)")
 
 -- A loaded campaign restores its own army id counter, so an id can come back as another house's
 -- army. Stand-in for loading such a save: a full snapshot in which army_3 is House Lannister's,
@@ -1952,7 +1963,8 @@ local function mapCameraChecks()
 		local x = canvasNode.Position.X.Offset + armyToken.Position.X.Scale * canvasNode.Size.X.Offset + armyToken.Position.X.Offset
 		local y = canvasNode.Position.Y.Offset + armyToken.Position.Y.Scale * canvasNode.Size.Y.Offset + armyToken.Position.Y.Offset
 		local expected = screenAt(point.X, point.Y)
-		return armyToken.Visible and armyToken.Parent.Visible and near(x, expected.X, 1.5) and y < expected.Y and y > expected.Y - 40
+		-- The flag's pole (4 px in from its left edge) stands on the army's point.
+		return armyToken.Visible and armyToken.Parent.Visible and near(x + 4, expected.X, 1.5) and y < expected.Y and y > expected.Y - 40
 	end
 	local armyAt = store:army("army_3").locationId
 	local placed = {}
@@ -2894,9 +2906,10 @@ local function warChecks()
 		pump()
 	end
 	local function place(id: string, houseId: string, provinceId: string, units)
+		local x, y = requirePath("ReplicatedStorage.Shared.Rules.MovementRules").castle(provinceId)
 		state().armies[id] = {
 			id = id, houseId = houseId, originId = provinceId, locationId = provinceId, units = units,
-			morale = 70, supply = 100, route = {}, gather = false, starving = false,
+			x = x, y = y, fleeing = false, morale = 70, supply = 100, gather = false, starving = false,
 		}
 		state().nextArmySerial = math.max(state().nextArmySerial, tonumber(string.match(id, "%d+$")) + 1)
 		host.sim.journal:markArmy(id)
@@ -2976,6 +2989,41 @@ local function warChecks()
 	check(math.abs(c.R * 255 - stark[1]) < 1 and math.abs(c.G * 255 - stark[2]) < 1, "it takes its new lord's colour")
 	check(#map:FindFirstChild("Conquests", true):GetChildren() > 0, "and keeps a realm border of its own")
 	check(findByText("Offer white peace", "TextButton") == nil, "the war is gone from Diplomacy")
+
+	-- The march bar: a voyage is its own choice, and an enemy gate castle is named.
+	local function choose(armyId: string, provinceId: string)
+		click(findByText("Military", "TextButton"))
+		click(map:FindFirstChild(`Army_{armyId}`, true))
+		click(findByText("Move…", "TextButton"))
+		click(map:FindFirstChild(`Province_{provinceId}`, true))
+	end
+	clock.now += 3
+	place("army_92", "stark", "riverrun", { levy_spearmen = 2000 })
+	choose("army_92", "dragonstone")
+	local sea = findByText("Go by sea", "TextButton")
+	check(findContaining("no way overland") ~= nil and not enabled(findByText("March", "TextButton")) and enabled(sea),
+		"an island cannot be marched to, but can be sailed to")
+	check(findContaining("gold, 20 ships") ~= nil and state().armies.army_92.trip == nil, "with the fare and ships shown before anything is ordered")
+	local sailings = countRequests(Commands.SailArmy)
+	click(sea)
+	check(countRequests(Commands.SailArmy) == sailings + 1 and state().armies.army_92.trip ~= nil, "Go by sea sends the army to sea")
+	local sailRoute = map:FindFirstChild("Route_army_92", true)
+	check(sailRoute ~= nil and sailRoute:FindFirstChild("Dash") ~= nil, "and its voyage is drawn in dashes")
+
+	local WarRules = requirePath("ReplicatedStorage.Shared.Rules.WarRules")
+	state().wars[WarRules.key("stark", "arryn")] = {
+		key = WarRules.key("stark", "arryn"), attacker = "stark", defender = "arryn", goalProvinceId = "the_eyrie",
+		startDay = state().dayNumber, battleScore = 0, offers = {},
+	}
+	host.sim.journal:markWar()
+	pump()
+	clock.now += 3
+	place("army_93", "stark", "riverrun", { levy_spearmen = 3000 })
+	choose("army_93", "the_eyrie")
+	check(findByText("In the way", "TextLabel") ~= nil and findByText("The Bloody Gate", "TextLabel") ~= nil and not enabled(findByText("March", "TextButton")),
+		"an enemy gate castle in the way is named and blocks the march")
+	click(findByText("Cancel", "TextButton"))
+	check(map.Parent:FindFirstChild("MarchBar") == nil and findByText("Move…", "TextButton") ~= nil, "Cancel puts the bar away")
 end
 warChecks()
 

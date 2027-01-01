@@ -39,36 +39,45 @@ function StateInvariants.checkHouseTreasury(house: GameTypes.HouseState): string
 	return nil
 end
 
--- Every route stop is a province adjacent to the one before it.
-local function checkRoute(where: string, army: GameTypes.ArmyState, fail: (message: string) -> ())
-	local count = 0
-	for _ in army.route do
-		count += 1
-	end
-	if count ~= #army.route then
-		fail(`{where}: route is not a list`)
+local function onMap(x: any, y: any): boolean
+	return type(x) == "number" and type(y) == "number" and x == x and y == y and x >= 0 and x <= 1000 and y >= 0 and y <= 1900
+end
+
+local TRIP_KINDS = { march = true, load = true, sail = true, unload = true }
+
+-- A trip's points, days and stretches agree with one another.
+local function checkTrip(where: string, trip: any, fail: (message: string) -> ())
+	if type(trip) ~= "table" or type(trip.points) ~= "table" or type(trip.days) ~= "table" or type(trip.kinds) ~= "table" then
+		fail(`{where}: trip is malformed`)
 		return
 	end
-	local previous = army.locationId
-	for index, stop in army.route do
-		local from = Content.provinces[previous]
-		if type(stop) ~= "string" or not Content.provinces[stop] then
-			fail(`{where}: route stop {index} '{tostring(stop)}' is not a province`)
+	local count = #trip.days
+	if count < 2 or #trip.points ~= 2 * count or #trip.kinds ~= count - 1 or trip.days[1] ~= 0 then
+		fail(`{where}: trip points, days and stretches disagree`)
+		return
+	end
+	for i = 1, count do
+		if type(trip.days[i]) ~= "number" or (i > 1 and trip.days[i] < trip.days[i - 1]) or not onMap(trip.points[2 * i - 1], trip.points[2 * i]) then
+			fail(`{where}: trip stretch {i} is invalid`)
 			return
 		end
-		if from and from.adjacent[stop] == nil then
-			fail(`{where}: route stop {index} '{stop}' is not adjacent to '{previous}'`)
-			return
+	end
+	for _, kind in trip.kinds do
+		if not TRIP_KINDS[kind] then
+			fail(`{where}: unknown trip stretch '{tostring(kind)}'`)
 		end
-		previous = stop
+	end
+	if type(trip.depart) ~= "number" or trip.depart ~= trip.depart or type(trip.fare) ~= "number" or trip.fare < 0
+		or not isInteger(trip.ships) or trip.ships < 0 then
+		fail(`{where}: trip numbers are invalid`)
 	end
 end
 
 --[[
 	Armies: id matches the key and ^army_%d+$ with a serial below nextArmySerial; the house exists
 	and is not extinct; location and origin are provinces; units are known, positive integers and
-	never empty; morale and supply are integers in range; the route is a chain of adjacent
-	provinces; leg days are both set (integers, start < end, only with a route) or both nil; a
+	never empty; morale and supply are integers in range; the army stands on the map and any trip
+	is consistent; a
 	commander is a living member of the house who commands no other army.
 ]]
 function StateInvariants.checkArmies(state: GameTypes.CampaignState, config: InvariantConfig, fail: (message: string) -> ())
@@ -123,21 +132,20 @@ function StateInvariants.checkArmies(state: GameTypes.CampaignState, config: Inv
 		if not isInteger(army.supply) or army.supply < 0 or army.supply > military.SupplyMax then
 			fail(`{where}: supply {tostring(army.supply)} is out of range`)
 		end
-		if type(army.route) ~= "table" then
-			fail(`{where}: route is missing`)
-		elseif Content.provinces[army.locationId] then
-			checkRoute(where, army, fail)
+		if not onMap(army.x, army.y) then
+			fail(`{where}: position {tostring(army.x)}, {tostring(army.y)} is off the map`)
 		end
-		local startDay, endDay = army.legStartDay, army.legEndDay
-		if (startDay == nil) ~= (endDay == nil) then
-			fail(`{where}: only one leg day is set`)
-		elseif startDay ~= nil and endDay ~= nil then
-			if type(army.route) == "table" and #army.route == 0 then
-				fail(`{where}: has a leg but no route`)
-			end
-			if not isInteger(startDay) or not isInteger(endDay) or startDay >= endDay then
-				fail(`{where}: leg days {tostring(startDay)}..{tostring(endDay)} are invalid`)
-			end
+		if army.cameFrom ~= nil and not Content.provinces[army.cameFrom] then
+			fail(`{where}: came from '{tostring(army.cameFrom)}', not a province`)
+		end
+		if army.trip ~= nil then
+			checkTrip(where, army.trip, fail)
+		end
+		if type(army.fleeing) ~= "boolean" then
+			fail(`{where}: fleeing flag is not a boolean`)
+		end
+		if army.landedDay ~= nil and not isInteger(army.landedDay) then
+			fail(`{where}: landing day is invalid`)
 		end
 		if type(army.gather) ~= "boolean" or type(army.starving) ~= "boolean" then
 			fail(`{where}: gather or starving flag is not a boolean`)
@@ -187,7 +195,8 @@ local function checkWars(state: GameTypes.CampaignState, fail: (message: string)
 		end
 	end
 	for provinceId, battle in state.battles do
-		if not Content.provinces[provinceId] or not head(battle.attacker) or not head(battle.defender) then
+		if not Content.provinces[provinceId] or not head(battle.attacker) or not head(battle.defender)
+			or not onMap(battle.x, battle.y) or type(battle.armies) ~= "table" then
 			fail(`battle at '{provinceId}' is invalid`)
 		end
 	end

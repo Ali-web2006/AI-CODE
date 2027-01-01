@@ -47,13 +47,21 @@ function WarRules.atWar(wars: { [string]: any }, houseA: string, houseB: string)
 	return WarRules.realmOf(houseA) ~= WarRules.realmOf(houseB) and wars[WarRules.key(houseA, houseB)] ~= nil
 end
 
--- Standing (not on a leg) in a province where an army of an enemy realm stands too.
-function WarRules.engaged(armies: { [string]: any }, wars: { [string]: any }, army: any): boolean
-	if army.legStartDay ~= nil then
-		return false
+-- Whether the army is in one of the battles.
+function WarRules.inBattle(battles: { [string]: any }, armyId: string): boolean
+	for _, battle in battles do
+		if battle.armies[armyId] then
+			return true
+		end
 	end
+	return false
+end
+
+-- Whether an enemy army that is not running is within `range` of the army.
+function WarRules.confronted(armies: { [string]: any }, wars: { [string]: any }, army: any, range: number): boolean
 	for _, other in armies do
-		if other.locationId == army.locationId and other.legStartDay == nil and WarRules.atWar(wars, army.houseId, other.houseId) then
+		if not other.fleeing and not army.fleeing and WarRules.atWar(wars, army.houseId, other.houseId)
+			and (other.x - army.x) ^ 2 + (other.y - army.y) ^ 2 <= range * range then
 			return true
 		end
 	end

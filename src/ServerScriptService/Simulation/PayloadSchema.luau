@@ -11,9 +11,10 @@
 	  "id"          non-empty string id, at most maxIdLength characters
 	  "speed"       integer in 1..speedCount
 	  "boolean"     true/false
+	  "coordinate"  a finite map coordinate, 0..2000
 ]]
 
-export type FieldType = "id" | "speed" | "boolean"
+export type FieldType = "id" | "speed" | "boolean" | "coordinate"
 export type Schema = { [string]: FieldType }
 
 export type Limits = {
@@ -38,6 +39,8 @@ local function validateField(fieldType: FieldType, value: any, limits: Limits): 
 			and value <= limits.speedCount
 	elseif fieldType == "boolean" then
 		return type(value) == "boolean"
+	elseif fieldType == "coordinate" then
+		return type(value) == "number" and value == value and value >= 0 and value <= 2000
 	end
 	return false
 end

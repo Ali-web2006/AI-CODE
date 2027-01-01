@@ -27,6 +27,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
+local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
 local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local ArmyInfo = require(script.Parent.ArmyInfo)
@@ -54,8 +55,9 @@ end
 
 -- Men a disbanded army hands back at once, as the server counts them.
 local function returnedNow(store: any, army: View, houseId: string): number
-	local ground = store:province(MilitaryRules.groundOf(army :: any, ArmyInfo.today(store) or 0))
-	return MilitaryRules.returnedOnDisband(army :: any, ground, ground and ground.leviesMax or 0, army.troops, houseId)
+	local ground = store:province(army.locationId)
+	local atSea = MovementRules.atSea(army, ArmyInfo.today(store) or 0)
+	return MilitaryRules.returnedOnDisband(atSea, ground, ground and ground.leviesMax or 0, army.troops, houseId)
 end
 
 local function unitTooltip(unitId: string, count: number, total: number): string
@@ -175,7 +177,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		Tooltip.setText(garrisons, `Garrisons hold the walls of each province and never march. They refill by {math.floor(config.GarrisonReplenishPerMonth * 100 + 0.5)}% of their maximum every month.`)
 		local inUse = military.shipsInUse or 0
 		local ships = UI.statRow("Ships", if inUse > 0 then `{military.ships or 0} ({inUse} at sea)` else tostring(military.ships or 0), 5, stats)
-		Tooltip.setText(ships, `Ships come from coasts, islands and ports. An army sails only when your fleet can carry all of it: one ship per {config.ShipCapacity} men.`)
+		Tooltip.setText(ships, `Ships come from coasts, islands and ports. An army sails only when your fleet can carry all of it (one ship per {config.ShipCapacity} men), and only when you order it to.`)
 		local upkeep = house.budget and house.budget.armyUpkeep or 0
 		local upkeepRow = UI.statRow("Army upkeep", `-{Format.gold(upkeep)} gold/month`, 6, stats, if upkeep > 0 then Colors.Negative else Colors.Ink)
 		Tooltip.setText(upkeepRow, `Every 1,000 men cost {Format.gold(config.UpkeepPerThousandPerMonth)} gold a month, times their unit's upkeep; paid with the monthly accounts. While your treasury is in debt no more men can be raised, and each month you also spend more than you earn, armies lose men and morale.`)
@@ -233,7 +235,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		local config = GameConfig.Military
 		local armyId: string = army.id
 		local name = ArmyInfo.name(army)
-		local status = ArmyInfo.status(army)
+		local status = ArmyInfo.status(army, ArmyInfo.today(store))
 		local myHouseId = store:myHouseId() :: string
 		local pending = ctx.pendingMoveOrder() == armyId
 		local military: View = house.military or {}
@@ -273,8 +275,11 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 				end
 			end,
 		})
-		local engaged = store.campaign.wars ~= nil and WarRules.engaged(store.campaign.armies or {}, store.campaign.wars, army)
-		local locked = `The {name} is locked in battle.`
+		local engaged = store.campaign.battles ~= nil and WarRules.inBattle(store.campaign.battles, armyId)
+		local locked = if status == "retreating"
+			then `The {name} is broken and running; it takes no orders until it rallies.`
+			else `The {name} is locked in battle.`
+		engaged = engaged or status == "retreating"
 		if engaged then
 			UI.setEnabled(move, false, locked)
 		elseif ctx.isBusy(moveKey) then
@@ -282,12 +287,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		elseif pending then
 			Tooltip.setText(move, "Stop choosing a destination; the army keeps its current orders.")
 		else
-			local needed = MilitaryRules.shipsNeeded(army.troops, config)
-			local fleet = military.ships or 0
-			local sea = if fleet >= needed
-				then `Your fleet of {fleet} ships can carry it by sea ({needed} needed).`
-				else `It marches by land only: it needs {needed} ships to sail and your house has {fleet}.`
-			Tooltip.setText(move, `Pick the destination on the map (or, with the army selected, right-click land). It takes the fastest route. {sea}`)
+			Tooltip.setText(move, "Pick the destination on the map: the bar then shows the march and, if you like, the voyage. With the army selected, right-click land to march there at once.")
 		end
 
 		-- Stop
@@ -303,14 +303,16 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		})
 		if status == "idle" then
 			UI.setEnabled(stop, false, `The {name} has no orders to cancel.`)
+		elseif status == "retreating" then
+			UI.setEnabled(stop, false, locked)
 		elseif ctx.isBusy(stopKey) then
 			UI.setEnabled(stop, false, BUSY)
-		elseif status == "waiting" then
-			Tooltip.setText(stop, `Cancel the voyage: the army stays at {ArmyInfo.provinceName(army.locationId)}.`)
-		elseif #army.route > 1 then
-			Tooltip.setText(stop, `Halt at {ArmyInfo.provinceName(army.route[1])}, the end of the current leg.`)
+		elseif status == "sailing" or status == "landing" then
+			Tooltip.setText(stop, "The fleet finishes its voyage and the army halts once ashore.")
+		elseif status == "loading" then
+			Tooltip.setText(stop, "Call off the voyage; the army stays on the coast and the fare is returned.")
 		else
-			Tooltip.setText(stop, `The army is on its last leg and halts at {ArmyInfo.provinceName(army.route[1])} anyway.`)
+			Tooltip.setText(stop, `Halt here, in {ArmyInfo.provinceName(army.locationId)}.`)
 		end
 
 		-- Split
@@ -395,10 +397,11 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 			end
 		end
 
-		-- Merge with each other army of the house standing idle in the same province.
+		-- Merge with each other idle army of the house standing with this one.
 		local others = {}
-		for _, other in store:armiesIn(army.locationId) do
-			if other.id ~= armyId and other.houseId == myHouseId and #other.route == 0 then
+		local range = GameConfig.Military.MergeRange
+		for _, other in store:armiesOf(myHouseId) do
+			if other.id ~= armyId and not other.trip and not army.trip and (other.x - army.x) ^ 2 + (other.y - army.y) ^ 2 <= range * range then
 				table.insert(others, other)
 			end
 		end

@@ -23,7 +23,9 @@ local command: CommandTypes.CommandDefinition = {
 			error(`StopArmy: post-validation failure {(data :: any).code}`)
 		end
 		local result = data :: { [string]: any }
-		return `The {MilitaryRules.armyName(result :: any)} halts at {Content.provinces[result.provinceId].name}.`, result
+		local name = MilitaryRules.armyName(result :: any)
+		local place = Content.provinces[result.provinceId].name
+		return if result.landing then `The {name} will halt once ashore in {place}.` else `The {name} halts in {place}.`, result
 	end,
 }
 

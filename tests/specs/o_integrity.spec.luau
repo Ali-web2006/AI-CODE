@@ -3,6 +3,7 @@
 -- instant, a marching army is where it has got to, and idle commanders take up leaderless armies.
 
 return function(t)
+	local MovementRules = t.vr.require("ReplicatedStorage.Shared.Rules.MovementRules")
 	local fx, expect, vr = t.fx, t.expect, t.vr
 	local Codes = fx.Protocol.ResultCodes
 	local Commands = fx.Protocol.Commands
@@ -93,7 +94,7 @@ return function(t)
 			sim:advanceToNextMonth()
 			local first
 			for _, army in CampaignState.armiesOf(sim.state, "stark") do
-				if army.locationId == "winterfell" and #army.route == 0 then
+				if army.locationId == "winterfell" and army.trip == nil then
 					if first then
 						sim:submit(STARK, Commands.MergeArmies, { armyId = army.id, intoArmyId = first })
 					else
@@ -193,7 +194,7 @@ return function(t)
 		submitOk(sim, STARK, Commands.RaiseAllLevies, { provinceId = "winterfell" })
 		advanceUntil(sim, function()
 			local armies = CampaignState.armiesOf(sim.state, "stark")
-			return #armies == 1 and #armies[1].route == 0
+			return #armies == 1 and armies[1].trip == nil
 		end)
 		local host = CampaignState.armiesOf(sim.state, "stark")[1]
 		local troops = MilitaryRules.troops(host.units)
@@ -227,39 +228,37 @@ return function(t)
 		expect.deepEqual(pools(sim), before)
 
 		submitOk(sim, GREYJOY, Commands.RaiseArmy, { provinceId = "pyke" })
-		submitOk(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_2", provinceId = "lannisport" })
-		sim:advanceDay()
+		local x, y = MovementRules.castle("lannisport")
+		submitOk(sim, GREYJOY, Commands.SailArmy, { armyId = "army_2", x = x, y = y })
+		advanceUntil(sim, function()
+			return MovementRules.atSea(sim.state.armies.army_2, CampaignState.todayNumber(sim.state))
+		end)
 		local atSea = submitOk(sim, GREYJOY, Commands.DisbandArmy, { armyId = "army_2" })
 		expect.equal(atSea.data.returned, 0, "aboard ship")
 		expectValid(sim)
 	end)
 
-	t.test("a marching army is in the province it left until halfway, then in the one ahead", function()
+	t.test("a marching army is in the province it is crossing: supply and disbanding go by that", function()
 		local sim = quietSim()
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "moat_cailin" })
 		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "the_twins" })
 		local army = sim.state.armies.army_1
-		local start, finish = army.legStartDay, army.legEndDay
-		local before, after = 0, 0
-		while army.locationId == "moat_cailin" do
+		local home, abroad = 0, 0
+		while army.trip do
 			sim:advanceDay()
-			local day = CampaignState.todayNumber(sim.state)
-			if day >= finish then
-				break
-			end
-			if day % sim.config.Military.SupplyTickDays == 0 then
-				if day - start < (finish - start) / 2 then
-					before += 1
+			if CampaignState.todayNumber(sim.state) % sim.config.Military.SupplyTickDays == 0 then
+				if army.locationId == "moat_cailin" then
+					home += 1
 					expect.equal(army.supply, 100, "still supplied from home")
 				else
-					after += 1
+					abroad += 1
 					expect.truthy(army.supply < 100, "living off Frey land")
 				end
 			end
 		end
-		expect.truthy(before > 0 and after > 0, "the march spans supply days on both sides of halfway")
+		expect.truthy(home > 0 and abroad > 0, "the march spans supply days on both sides of the border")
 
-		-- Disbanding follows the same rule: before halfway the men are in the province left...
+		-- Disbanding follows the same rule: before the border the men are in the province left...
 		local early = quietSim()
 		submitOk(early, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		submitOk(early, STARK, Commands.RaiseArmy, { provinceId = "white_harbor" })
@@ -269,20 +268,20 @@ return function(t)
 		expect.equal(early.state.provinces.winterfell.levies, 10800)
 		expect.equal(early.state.provinces.white_harbor.levies, 0)
 
-		-- ...and past halfway in the province ahead.
-		local home = quietSim()
-		submitOk(home, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
-		submitOk(home, STARK, Commands.RaiseArmy, { provinceId = "white_harbor" })
-		submitOk(home, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "white_harbor" })
-		local marching = home.state.armies.army_1
-		advanceUntil(home, function()
-			return CampaignState.todayNumber(home.state) * 2 >= marching.legStartDay + marching.legEndDay
+		-- ...and across it, in the province ahead.
+		local far = quietSim()
+		submitOk(far, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
+		submitOk(far, STARK, Commands.RaiseArmy, { provinceId = "white_harbor" })
+		submitOk(far, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "white_harbor" })
+		local marching = far.state.armies.army_1
+		advanceUntil(far, function()
+			return marching.locationId == "white_harbor"
 		end)
-		local levies = pools(home)
-		local result = submitOk(home, STARK, Commands.DisbandArmy, { armyId = "army_1" })
+		local levies = pools(far)
+		local result = submitOk(far, STARK, Commands.DisbandArmy, { armyId = "army_1" })
 		expect.truthy(result.data.returned > 0)
-		expect.equal(home.state.provinces.white_harbor.levies, levies.white_harbor + result.data.returned)
-		expect.equal(home.state.provinces.winterfell.levies, levies.winterfell)
+		expect.equal(far.state.provinces.white_harbor.levies, levies.white_harbor + result.data.returned)
+		expect.equal(far.state.provinces.winterfell.levies, levies.winterfell)
 	end)
 
 	t.test("a leaderless army is given a commander when one is free", function()

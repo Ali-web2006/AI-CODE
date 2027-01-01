@@ -18,7 +18,7 @@
 	    characters = { [characterId] = { ...full character record... } },
 	    relations  = { [relationKey] = { score, baseline, cooldowns } },
 	    armies     = { [armyId] = { houseId, originId, commanderId?, locationId, units, morale,
-	                                supply, route, legStartDay?, legEndDay?, gather, starving } },
+	                                supply, x, y, cameFrom?, trip?, fleeing, landedDay?, gather, starving } },
 	  },
 	}
 	The repository adds `revision` and `writerSessionId` for concurrency control.
@@ -43,6 +43,8 @@
 	  2 -> 3  six march routes joining land that does not touch were removed: a saved march over one
 	          stops before it.
 	  3 -> 4  adds wars, truces, battles and sieges (none).
+	  4 -> 5  armies stand on the map: each is put at the castle of the province it was in (the one
+	          ahead once past halfway) and resumes its march to its destination if there is a way.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -51,6 +53,8 @@ local Content = require(ReplicatedStorage.Shared.Data.Content)
 local DeterministicRng = require(ReplicatedStorage.Shared.Util.DeterministicRng)
 local GameTypes = require(ReplicatedStorage.Shared.Types.GameTypes)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
+local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local TableUtil = require(ReplicatedStorage.Shared.Util.TableUtil)
 local CampaignState = require(script.Parent.Parent.Simulation.CampaignState)
 local SimContext = require(script.Parent.Parent.Simulation.SimContext)
@@ -118,6 +122,44 @@ end
 -- Schema 3 -> 4: before the wars, everyone was at peace.
 MIGRATIONS[3] = function(campaign: { [string]: any }): { [string]: any }
 	campaign.wars, campaign.truces, campaign.battles, campaign.sieges = {}, {}, {}, {}
+	return campaign
+end
+
+-- Schema 4 -> 5: lanes are gone. The army tables are still unvalidated, so nothing is indexed
+-- before its type is checked.
+MIGRATIONS[4] = function(campaign: { [string]: any }): { [string]: any }
+	local clock = campaign.clock
+	local today = if type(clock) == "table" and CalendarDate.isValid(clock.date) then CalendarDate.toDayNumber(clock.date) else 0
+	if type(campaign.armies) == "table" then
+		for _, army in campaign.armies do
+			if type(army) ~= "table" then
+				continue
+			end
+			local place = army.locationId
+			local route = army.route
+			if type(route) == "table" and #route > 0 then
+				local start, finish = army.legStartDay, army.legEndDay
+				if type(start) == "number" and type(finish) == "number" and 2 * today >= start + finish then
+					place = route[1]
+				end
+				army.resume = route[#route]
+			end
+			if type(place) == "string" and Content.provinces[place] then
+				army.locationId = place
+				army.x, army.y = MovementRules.castle(place)
+			end
+			army.route, army.legStartDay, army.legEndDay = nil, nil, nil
+			army.fleeing = false
+		end
+	end
+	if type(campaign.battles) == "table" then
+		for provinceId, battle in campaign.battles do
+			if type(battle) == "table" and Content.provinces[provinceId] then
+				battle.x, battle.y = MovementRules.castle(provinceId)
+				battle.armies = {}
+			end
+		end
+	end
 	return campaign
 end
 
@@ -194,9 +236,12 @@ function CampaignSerializer.serialize(state: GameTypes.CampaignState, savedAt: n
 			units = table.clone(army.units),
 			morale = army.morale,
 			supply = army.supply,
-			route = table.clone(army.route),
-			legStartDay = army.legStartDay,
-			legEndDay = army.legEndDay,
+			x = army.x,
+			y = army.y,
+			cameFrom = army.cameFrom,
+			trip = if army.trip then TableUtil.deepCopy(army.trip) else nil,
+			fleeing = army.fleeing,
+			landedDay = army.landedDay,
 			gather = army.gather,
 			starving = army.starving,
 		}
@@ -340,6 +385,34 @@ local function readCharacter(id: string, data: any, errors: { string }): GameTyp
 	}
 end
 
+-- A trip from a save; only the types are checked here, the rest by StateInvariants.
+local function readTrip(data: any): GameTypes.Trip?
+	if type(data) ~= "table" or type(data.points) ~= "table" or type(data.days) ~= "table" or type(data.kinds) ~= "table"
+		or not isFiniteNumber(data.depart) or not isFiniteNumber(data.fare) or not isInteger(data.ships) then
+		return nil
+	end
+	local points, days, kinds = {}, {}, {}
+	for _, value in data.points do
+		if not isFiniteNumber(value) then
+			return nil
+		end
+		table.insert(points, value)
+	end
+	for _, value in data.days do
+		if not isFiniteNumber(value) then
+			return nil
+		end
+		table.insert(days, value)
+	end
+	for _, value in data.kinds do
+		if type(value) ~= "string" then
+			return nil
+		end
+		table.insert(kinds, value)
+	end
+	return { points = points, days = days, kinds = kinds, depart = data.depart, fare = data.fare, ships = data.ships }
+end
+
 --[[
 	Reads one saved army. References are checked against content and the already loaded houses and
 	characters; ranges, adjacency and commander rules are left to StateInvariants.
@@ -384,24 +457,20 @@ local function readArmy(id: string, data: any, state: GameTypes.CampaignState, e
 	if not isInteger(data.morale) or not isInteger(data.supply) then
 		return invalid("morale or supply invalid")
 	end
-	if type(data.route) ~= "table" then
-		return invalid("route missing")
+	if not isFiniteNumber(data.x) or not isFiniteNumber(data.y) then
+		return invalid("position invalid")
 	end
-	local count = 0
-	for _ in data.route do
-		count += 1
+	if data.cameFrom ~= nil and (type(data.cameFrom) ~= "string" or not Content.provinces[data.cameFrom]) then
+		return invalid("came from an unknown province")
 	end
-	local route: { string } = {}
-	for index = 1, count do
-		local stop = data.route[index]
-		if type(stop) ~= "string" or not Content.provinces[stop] then
-			return invalid(`route stop {index} '{tostring(stop)}' is not a province`)
-		end
-		table.insert(route, stop)
+	if type(data.fleeing) ~= "boolean" or (data.landedDay ~= nil and not isInteger(data.landedDay)) then
+		return invalid("flags invalid")
 	end
-	for _, field in { "legStartDay", "legEndDay" } do
-		if data[field] ~= nil and not isInteger(data[field]) then
-			return invalid(`{field} invalid`)
+	local trip: GameTypes.Trip? = nil
+	if data.trip ~= nil then
+		trip = readTrip(data.trip)
+		if not trip then
+			return invalid("trip is malformed")
 		end
 	end
 	if type(data.gather) ~= "boolean" or type(data.starving) ~= "boolean" then
@@ -413,12 +482,15 @@ local function readArmy(id: string, data: any, state: GameTypes.CampaignState, e
 		originId = data.originId,
 		commanderId = data.commanderId,
 		locationId = data.locationId,
+		x = data.x,
+		y = data.y,
+		cameFrom = data.cameFrom,
+		trip = trip,
+		fleeing = data.fleeing,
+		landedDay = data.landedDay,
 		units = units,
 		morale = data.morale,
 		supply = data.supply,
-		route = route,
-		legStartDay = data.legStartDay,
-		legEndDay = data.legEndDay,
 		gather = data.gather,
 		starving = data.starving,
 	}
@@ -627,6 +699,8 @@ function CampaignSerializer.deserialize(record: any, config: Config): Deserializ
 		return fail("the army id counter is invalid")
 	end
 	local armies: { [string]: GameTypes.ArmyState } = {}
+	-- Armies from before schema 5 that were marching, and where to.
+	local resume: { [string]: string } = {}
 	for armyId, data in campaign.armies do
 		if type(armyId) ~= "string" then
 			return fail("army table has a non-string key")
@@ -645,6 +719,9 @@ function CampaignSerializer.deserialize(record: any, config: Config): Deserializ
 			army.supply = config.Military.SupplyMax
 		end
 		armies[armyId] = army
+		if type(data.resume) == "string" and Content.provinces[data.resume] then
+			resume[armyId] = data.resume
+		end
 	end
 	state.armies = armies
 	state.nextArmySerial = campaign.nextArmySerial
@@ -698,12 +775,25 @@ function CampaignSerializer.deserialize(record: any, config: Config): Deserializ
 			or not isInteger(data.startDay) or not isInteger(data.attackerLost) or not isInteger(data.defenderLost) then
 			return nil
 		end
+		if not isFiniteNumber(data.x) or not isFiniteNumber(data.y) or type(data.armies) ~= "table" then
+			return nil
+		end
+		local engaged = {}
+		for armyId, there in data.armies do
+			if type(armyId) ~= "string" or there ~= true then
+				return nil
+			end
+			engaged[armyId] = true
+		end
 		return {
 			attacker = data.attacker,
 			defender = data.defender,
 			startDay = data.startDay,
 			attackerLost = data.attackerLost,
 			defenderLost = data.defenderLost,
+			x = data.x,
+			y = data.y,
+			armies = engaged,
 		}
 	end)
 	local sieges = readTable("sieges", function(_, data)
@@ -716,6 +806,20 @@ function CampaignSerializer.deserialize(record: any, config: Config): Deserializ
 		return { ok = false, state = nil, errors = errors, warnings = warnings }
 	end
 	state.wars, state.truces, state.battles, state.sieges = wars :: any, truces :: any, battles :: any, sieges :: any
+
+	local today = CalendarDate.toDayNumber(state.clock.date)
+	for _, armyId in TableUtil.sortedKeys(resume) do
+		local army = state.armies[armyId]
+		local x, y = MovementRules.castle(resume[armyId])
+		local realm = WarRules.realmOf(army.houseId)
+		local world: MovementRules.World = { gates = MovementRules.hostileGates(state.provinces, state.wars, realm) }
+		local plan = if army.locationId ~= resume[armyId] then MovementRules.march(army.x, army.y, x, y, army.units, world, config.Military) else nil
+		if plan then
+			army.trip = { points = plan.points, days = plan.days, kinds = plan.kinds, depart = today, fare = 0, ships = 0 }
+		elseif army.locationId ~= resume[armyId] then
+			table.insert(warnings, `army '{armyId}': its march to {Content.provinces[resume[armyId]].name} could not be resumed`)
+		end
+	end
 
 	local violations = StateInvariants.check(state, config)
 	if #violations > 0 then

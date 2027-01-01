@@ -41,6 +41,9 @@ local Workspace = game:GetService("Workspace")
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local EventText = require(ReplicatedStorage.Shared.Text.EventText)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
+local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
+local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
+local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
 local ActionController = require(script.Parent.ActionController)
 local MapController = require(script.Parent.MapController)
 local NetClient = require(script.Parent.NetClient)
@@ -54,6 +57,7 @@ local CharacterPage = require(UIFolder.CharacterPage)
 local ChroniclePanel = require(UIFolder.ChroniclePanel)
 local DiplomacyPanel = require(UIFolder.DiplomacyPanel)
 local WarNotice = require(UIFolder.WarNotice)
+local MarchBar = require(UIFolder.MarchBar)
 local LobbyScreen = require(UIFolder.LobbyScreen)
 local Notifications = require(UIFolder.Notifications)
 local ProvincePanel = require(UIFolder.ProvincePanel)
@@ -81,6 +85,15 @@ local selectedArmyId: string? = nil
 local pendingMoveArmyId: string? = nil -- move mode: this army marches to the next province clicked
 local activeTab: UIContext.Tab = "map"
 local panelHidden = false
+
+-- Where a click sends an army: the point clicked, or the province's castle for its icon.
+local function destinationAt(provinceId: string, point: Vector2?): (number, number)
+	local x, y = MovementRules.castle(provinceId)
+	if point and MovementRules.onLand(point.X, point.Y) and (point.X - x) ^ 2 + (point.Y - y) ^ 2 > 14 ^ 2 then
+		return point.X, point.Y
+	end
+	return x, y
+end
 
 local function scaledRoot(screenGui: ScreenGui, name: string): (Frame, UIScale)
 	local root = UI.create("Frame", {
@@ -144,7 +157,9 @@ function UIController.start()
 	local selectArmy: (string?, boolean?) -> ()
 	local beginMoveOrder: (string) -> ()
 	local cancelMoveOrder: (boolean) -> ()
-	local sendMove: (string, string) -> ()
+	local order: (string, string, { [string]: any }) -> ()
+	local marchNow: (string, number, number) -> ()
+	local marchBar: MarchBar.MarchBar
 	local showTab: (UIContext.Tab) -> ()
 	local focusHouse: (string) -> ()
 	local characterPage: CharacterPage.CharacterPage
@@ -282,18 +297,19 @@ function UIController.start()
 		isBlocked = function()
 			return characterPage.isOpen() or lobby.coversMap() or sceneViewer.isOpen()
 		end,
-		onSelect = function(provinceId)
+		onSelect = function(provinceId, point)
 			if not inGame then
 				lobby.pickProvince(provinceId)
 				return
 			end
 			local armyId = pendingMoveArmyId
 			if armyId then
-				-- Move mode: the click picks the destination instead of selecting.
+				-- Move mode: the click picks the destination, and the bar shows the ways there.
 				if provinceId then
-					sendMove(armyId, provinceId)
+					local x, y = destinationAt(provinceId, point)
+					marchBar.show(armyId, x, y)
 				else
-					notifications.toast("Armies march to provinces: click land, or press Esc to cancel the order.", "info")
+					notifications.toast("Armies go to places on land: click the land, or press Esc to cancel.", "info")
 				end
 				return
 			end
@@ -313,17 +329,17 @@ function UIController.start()
 				if armyId == pending then
 					cancelMoveOrder(true)
 				else
-					-- March to where the other army stands (an army on the road: where it set out from).
-					local other = store:army(armyId)
-					if other then
-						sendMove(pending, other.locationId :: string)
+					-- To where the other army is now.
+					local spot = MapController.armyPoint(armyId)
+					if spot then
+						marchBar.show(pending, spot.X, spot.Y)
 					end
 				end
 				return
 			end
 			selectArmy(armyId, false)
 		end,
-		onCommand = function(provinceId)
+		onCommand = function(provinceId, point)
 			if not inGame then
 				return
 			end
@@ -333,7 +349,8 @@ function UIController.start()
 			end
 			local army = if selectedArmyId then store:army(selectedArmyId) else nil
 			if army and army.houseId == store:myHouseId() then
-				sendMove(army.id :: string, provinceId)
+				local x, y = destinationAt(provinceId, point)
+				marchNow(army.id :: string, x, y)
 			end
 		end,
 		onCommandArmy = function(armyId)
@@ -346,10 +363,24 @@ function UIController.start()
 			end
 			-- The same target as a click on that token in move mode: where the army stands.
 			local army = if selectedArmyId then store:army(selectedArmyId) else nil
-			local other = store:army(armyId)
-			if army and other and armyId ~= selectedArmyId and army.houseId == store:myHouseId() then
-				sendMove(army.id :: string, other.locationId :: string)
+			local spot = MapController.armyPoint(armyId)
+			if army and spot and armyId ~= selectedArmyId and army.houseId == store:myHouseId() then
+				marchNow(army.id :: string, spot.X, spot.Y)
 			end
+		end,
+	})
+
+	marchBar = MarchBar.mount(mapArea, {
+		store = store,
+		armyPoint = MapController.armyPoint,
+		preview = MapController.preview,
+		order = function(command: string, payload: { [string]: any })
+			-- The cast only tells the type checker what the forward declaration already says.
+			(order :: (string, string, { [string]: any }) -> ())(payload.armyId, command, payload)
+		end,
+		cancel = function()
+			cancelMoveOrder(true)
+			marchBar.hide()
 		end,
 	})
 
@@ -465,6 +496,7 @@ function UIController.start()
 	end
 
 	cancelMoveOrder = function(announce: boolean)
+		marchBar.hide()
 		if not pendingMoveArmyId then
 			return
 		end
@@ -501,19 +533,45 @@ function UIController.start()
 			selectArmy(armyId, false)
 		end
 		pendingMoveArmyId = armyId
-		notifications.toast(`Choose where the {ArmyInfo.name(army)} marches: click a province. Right-click or Esc cancels.`, "info")
+		notifications.toast(`Choose where the {ArmyInfo.name(army)} goes: click the map. Right-click or Esc cancels.`, "info")
 		refreshArmyPanel()
 	end
 
-	sendMove = function(armyId: string, provinceId: string)
+	-- Sends an order to an army and ends any choosing of its destination.
+	order = function(armyId: string, command: string, payload: { [string]: any })
 		pendingMoveArmyId = nil
-		ActionController.run(Protocol.Commands.MoveArmy, { armyId = armyId, provinceId = provinceId }, `move:{armyId}`, function(result)
+		marchBar.hide()
+		ActionController.run(command, payload, `move:{armyId}`, function(result)
 			if result.ok then
 				-- "The Army of Winterfell marches to Moat Cailin (27 days)."
 				notifications.toast(result.message, "info")
 			end
 		end)
 		refreshArmyPanel()
+	end
+
+	-- A right-click order: march at once if there is a way overland, else show the ways.
+	marchNow = function(armyId: string, x: number, y: number)
+		local army = store:army(armyId)
+		local from = MapController.armyPoint(armyId)
+		if not army or not from then
+			return
+		end
+		local campaign = store.campaign
+		local world: MovementRules.World = {
+			gates = MovementRules.hostileGates(campaign.provinces, campaign.wars or {}, WarRules.realmOf(army.houseId)),
+			cameFrom = army.cameFrom,
+		}
+		if not MovementRules.march(from.X, from.Y, x, y, army.units, world, GameConfig.Military) then
+			marchBar.show(armyId, x, y)
+			return
+		end
+		local castle = MarchBar.castleAt(x, y)
+		if castle then
+			order(armyId, Protocol.Commands.MoveArmy, { armyId = armyId, provinceId = castle })
+		else
+			order(armyId, Protocol.Commands.MarchTo, { armyId = armyId, x = x, y = y })
+		end
 	end
 
 	-- Esc cancels move mode. Roblox also opens its own menu on Esc (and may not report the key as
@@ -592,6 +650,7 @@ function UIController.start()
 				campaignMenu.close()
 				characterPage.close()
 				pendingMoveArmyId = nil -- an order begun for the old house must not reach the next
+				marchBar.hide()
 			end
 			if not lobbyShown then
 				lobbyShown = true
@@ -633,6 +692,11 @@ function UIController.start()
 		end
 		if pendingMoveArmyId and not store:army(pendingMoveArmyId) then
 			pendingMoveArmyId = nil
+		end
+		-- A choice of destination cannot outlive its army, or a change in who is at war.
+		local sending = marchBar.armyId()
+		if sending and (changes.full or changes.war and next(store.campaign.battles or {}) ~= nil or not store:army(sending)) then
+			marchBar.hide()
 		end
 		-- Each view updates in isolation: an error in one must not stop the others refreshing.
 		local function safely(label: string, fn: () -> ())

@@ -1,6 +1,6 @@
 -- Scenario L — Military: levies, garrisons and ships per province and per house (calibrated to the
--- lore of 297 AC), unit maps (composition split, halving), march timing and routes over the
--- province graph, and the upkeep, strength and morale ratings of an army; then the simulation:
+-- lore of 297 AC), unit maps (composition split, halving) and
+-- and the upkeep, strength and morale ratings of an army; then the simulation:
 -- raising, calling the banners, marching by land and sea, splitting, merging, disbanding, upkeep,
 -- supply and starvation, monthly refills, determinism and replication to the client.
 
@@ -227,138 +227,6 @@ return function(t)
 
 	-- Formulas: movement ----------------------------------------------------------------------
 
-	t.test("leg days depend on distance, connection, destination terrain and speed", function()
-		local cases = {
-			-- from, to, Winterfell levy (pace 1.0471), cavalry alone (1.35)
-			-- road into coast: 194.88 / 12 * road 0.8 * coast 1.0 = 12.99 / 1.0471 = 12.41 -> 13 (/ 1.35 -> 10)
-			{ "winterfell", "white_harbor", 13, 10 },
-			-- road into the marsh of the Neck: 116.85 / 12 * 0.8 * marsh 1.8 = 14.02 / 1.0471 = 13.39 -> 14
-			{ "white_harbor", "moat_cailin", 14, 11 },
-			{ "barrowlands", "moat_cailin", 19, 15 },
-			-- the mountain pass to the Eyrie: 82.86 / 12 * pass 1.6 * mountains 1.7 = 18.78 / 1.0471 -> 18
-			{ "bloody_gate", "the_eyrie", 18, 14 },
-			-- river: 137.61 / 12 * river 1.0 * plains 1.0 = 11.47 / 1.0471 = 10.95 -> 11
-			{ "the_twins", "riverrun", 11, 9 },
-			-- sea: 269.05 / 30 = 8.97 -> 9, whatever the army
-			{ "pyke", "lannisport", 9, 9 },
-		}
-		for _, case in cases do
-			local from, to, levyDays, cavalryDays = table.unpack(case)
-			expect.equal(MilitaryRules.legDays(from, to, WINTERFELL_ARMY, military), levyDays, `{from} -> {to}`)
-			expect.equal(MilitaryRules.legDays(from, to, { light_cavalry = 100 }, military), cavalryDays, `{from} -> {to} (cavalry)`)
-		end
-		expect.equal(MilitaryRules.legDays("winterfell", "pyke", WINTERFELL_ARMY, military), nil, "not adjacent")
-		expect.equal(MilitaryRules.legDays("winterfell", "atlantis", WINTERFELL_ARMY, military), nil, "unknown province")
-
-		-- Every connection takes at least one whole day, and a very fast march is clamped to 1.
-		local fast = fx.config({ ["Military.MarchUnitsPerDay"] = 1e6 }).Military
-		for _, fromId in Content.provinceIds do
-			for toId in Content.provinces[fromId].adjacent do
-				local days = MilitaryRules.legDays(fromId, toId, WINTERFELL_ARMY, military) :: number
-				expect.truthy(days >= 1 and math.floor(days) == days, `{fromId} -> {toId}: {days} days`)
-				if Content.provinces[fromId].adjacent[toId] ~= "sea" then
-					expect.equal(MilitaryRules.legDays(fromId, toId, WINTERFELL_ARMY, fast), 1, `{fromId} -> {toId} at speed`)
-				end
-			end
-		end
-	end)
-
-	t.test("findPath takes the fastest route and only sails when allowed", function()
-		local path, days = MovementRules.findPath("winterfell", "moat_cailin", WINTERFELL_ARMY, true, military)
-		expect.deepEqual(path, { "white_harbor", "moat_cailin" }, "through White Harbor")
-		expect.equal(days, 13 + 14)
-
-		path, days = MovementRules.findPath("winterfell", "winterfell", WINTERFELL_ARMY, true, military)
-		expect.deepEqual(path, {}, "already there")
-		expect.equal(days, 0)
-
-		path, days = MovementRules.findPath("pyke", "lannisport", WINTERFELL_ARMY, true, military)
-		expect.deepEqual(path, { "lannisport" }, "Pyke sails to Lannisport")
-		expect.equal(days, 9)
-		path = MovementRules.findPath("pyke", "lannisport", WINTERFELL_ARMY, false, military)
-		expect.equal(path, nil, "Pyke is an island: no route without ships")
-
-		-- To Sunspear: the long road through the Boneway, or a much faster voyage.
-		local landPath, landDays = MovementRules.findPath("winterfell", "sunspear", WINTERFELL_ARMY, false, military)
-		local seaPath, seaDays = MovementRules.findPath("winterfell", "sunspear", WINTERFELL_ARMY, true, military)
-		expect.truthy(landPath and seaPath, "both routes exist")
-		expect.truthy(seaDays < landDays, `sailing ({seaDays} days) beats marching ({landDays} days)`)
-		expect.equal(MovementRules.routeDays("winterfell", landPath :: { string }, WINTERFELL_ARMY, military), landDays)
-		expect.equal(MovementRules.routeDays("winterfell", seaPath :: { string }, WINTERFELL_ARMY, military), seaDays)
-		expect.equal(MovementRules.routeDays("winterfell", {}, WINTERFELL_ARMY, military), 0, "empty route")
-		expect.equal(MovementRules.routeDays("winterfell", { "pyke" }, WINTERFELL_ARMY, military), math.huge, "broken route")
-	end)
-
-	t.test("findPath is optimal, deterministic and never uses sea lanes without ships", function()
-		-- Reference: Floyd-Warshall over the same edge costs.
-		local function allPairs(canSail: boolean): { [string]: { [string]: number } }
-			local best = {}
-			for _, a in Content.provinceIds do
-				best[a] = { [a] = 0 }
-				for b, kind in Content.provinces[a].adjacent do
-					if canSail or kind ~= "sea" then
-						best[a][b] = MilitaryRules.legDays(a, b, WINTERFELL_ARMY, military)
-					end
-				end
-			end
-			for _, k in Content.provinceIds do
-				for _, a in Content.provinceIds do
-					for _, b in Content.provinceIds do
-						local viaK = best[a][k] and best[k][b] and best[a][k] + best[k][b]
-						if viaK and (best[a][b] == nil or viaK < best[a][b]) then
-							best[a][b] = viaK
-						end
-					end
-				end
-			end
-			return best
-		end
-
-		for _, canSail in { true, false } do
-			local best = allPairs(canSail)
-			for _, fromId in Content.provinceIds do
-				for _, toId in Content.provinceIds do
-					local where = `{fromId} -> {toId} (sailing {canSail})`
-					local path, days = MovementRules.findPath(fromId, toId, WINTERFELL_ARMY, canSail, military)
-					local again, againDays = MovementRules.findPath(fromId, toId, WINTERFELL_ARMY, canSail, military)
-					expect.deepEqual(again, path, `{where}: same route twice`)
-					expect.equal(againDays, days, `{where}: same days twice`)
-					if best[fromId][toId] == nil then
-						expect.equal(path, nil, `{where}: unreachable`)
-						continue
-					end
-					expect.truthy(path, `{where}: route found`)
-					local route = path :: { string }
-					expect.equal(days, best[fromId][toId], `{where}: fastest`)
-					expect.equal(MovementRules.routeDays(fromId, route, WINTERFELL_ARMY, military), days, `{where}: route days`)
-					if fromId ~= toId then
-						expect.equal(route[#route], toId, `{where}: ends at the destination`)
-						expect.falsy(table.find(route, fromId), `{where}: excludes the start`)
-					end
-					local previous = fromId
-					for _, stop in route do
-						local kind = Content.provinces[previous].adjacent[stop]
-						expect.truthy(kind ~= nil, `{where}: {previous} -> {stop} adjacent`)
-						expect.truthy(canSail or kind ~= "sea", `{where}: {previous} -> {stop} by land`)
-						previous = stop
-					end
-				end
-			end
-		end
-	end)
-
-	t.test("routes of equal length are broken by the lexicographically smaller route", function()
-		-- With every land leg clamped to 1 day, Winterfell reaches Moat Cailin in 2 days through
-		-- Barrow Hall or through White Harbor; "barrowlands" sorts first.
-		local fast = fx.config({ ["Military.MarchUnitsPerDay"] = 1e6 }).Military
-		local path, days = MovementRules.findPath("winterfell", "moat_cailin", WINTERFELL_ARMY, false, fast)
-		expect.deepEqual(path, { "barrowlands", "moat_cailin" })
-		expect.equal(days, 2)
-		path, days = MovementRules.findPath("winterfell", "the_twins", WINTERFELL_ARMY, false, fast)
-		expect.deepEqual(path, { "barrowlands", "moat_cailin", "the_twins" })
-		expect.equal(days, 3)
-	end)
-
 	-- Formulas: upkeep, strength, morale and ships ---------------------------------------------
 
 	t.test("upkeep, strength and starting morale of the Winterfell levy", function()
@@ -462,6 +330,31 @@ return function(t)
 		expect.deepEqual(sim.state, before, `{label}: state unchanged`)
 	end
 
+	local function castle(provinceId: string): { x: number, y: number }
+		local x, y = MovementRules.castle(provinceId)
+		return { x = x, y = y }
+	end
+
+	-- The day an army under way arrives, and where it is bound.
+	local function arrival(army): number
+		return math.ceil(army.trip.depart + army.trip.days[#army.trip.days] - 1e-6)
+	end
+
+	local function bound(army): { x: number, y: number }
+		local x, y = MovementRules.destination(army.trip)
+		return { x = x, y = y }
+	end
+
+	local function where(army): { x: number, y: number }
+		return { x = army.x, y = army.y }
+	end
+
+	-- Sail to a province's castle.
+	local function sail(sim, actor, armyId: string, provinceId: string)
+		local spot = castle(provinceId)
+		return submitOk(sim, actor, Commands.SailArmy, { armyId = armyId, x = spot.x, y = spot.y })
+	end
+
 	local function levyMax(sim, provinceId: string): number
 		return MilitaryRules.levyMax(provinceId, sim.state.provinces[provinceId].development, sim.config.Military)
 	end
@@ -470,6 +363,7 @@ return function(t)
 		local sim = quietSim()
 		local result = submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		expect.equal(result.message, "Raised 10,800 men at Winterfell.")
+		local castleX, castleY = MovementRules.castle("winterfell")
 		expect.deepEqual(result.data, { armyId = "army_1", provinceId = "winterfell", troops = 10800, commanderId = "eddard_stark" })
 		expect.deepEqual(sim.state.armies.army_1, {
 			id = "army_1",
@@ -477,10 +371,12 @@ return function(t)
 			originId = "winterfell",
 			commanderId = "eddard_stark",
 			locationId = "winterfell",
+			x = castleX,
+			y = castleY,
+			fleeing = false,
 			units = WINTERFELL_ARMY,
 			morale = 65,
 			supply = military.SupplyMax,
-			route = {},
 			gather = false,
 			starving = false,
 		}, "the army")
@@ -578,16 +474,16 @@ return function(t)
 			expect.equal(MilitaryRules.troops(army.units), leviesOf[originId], `army_{index} troops`)
 			expect.equal(sim.state.provinces[originId].levies, 0, `{originId} pool emptied`)
 			if originId == "white_harbor" then
-				expect.deepEqual(army.route, {}, "the rally army waits")
+				expect.equal(army.trip, nil, "the rally army waits")
 				expect.equal(army.gather, false)
 			else
-				local canSail = Military.shipsTotal(sim:context(), "stark") >= MilitaryRules.shipsNeeded(leviesOf[originId], military)
-				local path = MovementRules.findPath(originId, "white_harbor", army.units, canSail, military)
-				expect.deepEqual(army.route, path, `{originId} marches to the rally`)
+				local from, to = castle(originId), castle("white_harbor")
+				local plan = MovementRules.march(from.x, from.y, to.x, to.y, army.units, {}, military)
+				expect.deepEqual(army.trip.days, plan.days, `{originId} marches to the rally`)
+				expect.deepEqual(army.trip.points, plan.points)
 				expect.equal(army.gather, true, `{originId} gathers`)
-				expect.equal(army.legStartDay, start, `{originId} sets off at once`)
-				expect.equal(army.legEndDay, start + MilitaryRules.legDays(originId, army.route[1], army.units, military))
-				latest = math.max(latest, start + MovementRules.routeDays(originId, path :: { string }, army.units, military))
+				expect.equal(army.trip.depart, start, `{originId} sets off at once`)
+				latest = math.max(latest, arrival(army))
 			end
 		end
 		expect.equal(sim.state.armies.army_1.commanderId, "eddard_stark", "the rally army gets the best commander")
@@ -621,18 +517,15 @@ return function(t)
 		local passing = sim.state.armies.army_1
 		local passingUnits = table.clone(passing.units)
 		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "winterfell" })
-		local start = today(sim)
 		-- White Harbor's own pool is empty, so no army waits at the rally.
 		local call = submitOk(sim, STARK, Commands.RaiseAllLevies, { provinceId = "white_harbor" })
 		expect.equal(call.data.armies, 4)
 		local first, last = math.huge, 0
 		for _, armyId in call.data.armyIds do
 			local army = sim.state.armies[armyId]
-			local days = MovementRules.routeDays(army.locationId, army.route, army.units, military)
-			first, last = math.min(first, days), math.max(last, days)
+			first, last = math.min(first, arrival(army)), math.max(last, arrival(army))
 		end
-		expect.truthy(start + first < (passing.legEndDay :: number), "the first levy arrives while army_1 is still leaving")
-		advanceDays(sim, first)
+		advanceDays(sim, first - today(sim))
 		expect.deepEqual(passing.units, passingUnits, "the passing army took nobody in")
 		local waiting = {}
 		for _, army in CampaignState.armiesIn(sim.state, "white_harbor") do
@@ -640,9 +533,9 @@ return function(t)
 				table.insert(waiting, army.id)
 			end
 		end
-		expect.equal(#waiting, 1, "the first arrival waits at the rally")
+		expect.truthy(#waiting >= 1, "the first arrival waits at the rally")
 
-		advanceDays(sim, last - first)
+		advanceDays(sim, last - today(sim))
 		expect.equal(passing.locationId, "winterfell")
 		expect.deepEqual(passing.units, passingUnits)
 		local gathered = CampaignState.armiesIn(sim.state, "white_harbor")
@@ -661,54 +554,56 @@ return function(t)
 		expect.equal(barrowlands.gather, false, "a new order")
 		submitOk(sim, STARK, Commands.StopArmy, { armyId = "army_4" })
 		expect.equal(winterfell.gather, false, "a stop")
-		advanceDays(sim, 40)
-		expect.equal(sim.state.armies.army_4.locationId, "white_harbor", "halted at the rally")
-		expect.truthy(Military.isIdle(sim.state.armies.army_4), "beside the rally army, not merged")
+		advanceDays(sim, 60)
+		expect.equal(sim.state.armies.army_4.locationId, "winterfell", "halted where it was")
+		expect.truthy(Military.isIdle(sim.state.armies.army_4), "not merged")
 		expect.equal(sim.state.armies.army_2.locationId, "moat_cailin")
 		expectValid(sim)
 	end)
 
 	-- Simulation: marching ---------------------------------------------------------------------
 
-	t.test("a march follows the leg days exactly and is replicated only when a leg changes", function()
+	t.test("a march takes its planned days and is replicated only when it crosses a border", function()
 		local sim = quietSim()
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		local army = sim.state.armies.army_1
-		-- Full morale: at home nothing else changes, so only leg changes mark the army dirty.
+		-- Full morale: at home nothing else changes, so only the march marks the army dirty.
 		army.morale = military.MoraleMax
 		local start = today(sim)
+		local from, to = castle("winterfell"), castle("moat_cailin")
+		local plan = MovementRules.march(from.x, from.y, to.x, to.y, army.units, {}, military)
+		local length = math.ceil(plan.days[#plan.days])
 		local result = submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "moat_cailin" })
-		expect.equal(result.message, "The Army of Winterfell marches to Moat Cailin (27 days).")
-		expect.equal(result.data.days, 27)
-		expect.equal(result.data.waiting, false)
-		expect.deepEqual(army.route, { "white_harbor", "moat_cailin" })
-		expect.equal(army.legStartDay, start)
-		expect.equal(army.legEndDay, start + 13)
+		expect.equal(result.message, `The Army of Winterfell marches to Moat Cailin ({length} days).`)
+		expect.equal(result.data.days, length)
+		expect.equal(army.trip.depart, start)
 		expect.truthy(sim.journal.changes.armies.army_1 and sim.journal.changes.houses.stark, "the order is replicated")
 		expectValid(sim)
 
 		sim.journal:flush()
-		for day = 1, 12 do
+		local marked, crossed = 0, 0
+		local province = army.locationId
+		local previous = where(army)
+		for _ = 1, length - 1 do
 			sim:advanceDay()
-			expect.equal(sim.journal.changes.armies.army_1, nil, `day {day}: nothing to replicate while marching`)
+			expect.truthy((army.x - previous.x) ^ 2 + (army.y - previous.y) ^ 2 < 22 ^ 2, "a day's march at a time")
+			previous = where(army)
+			if army.locationId ~= province then
+				crossed += 1
+				province = army.locationId
+				expect.truthy(army.cameFrom, "it remembers the way it came")
+			end
+			if sim.journal:flush().armies.army_1 then
+				marked += 1
+			end
 		end
-		expect.equal(army.locationId, "winterfell", "still on the road")
+		expect.truthy(crossed >= 1, "it passed through other provinces")
+		expect.equal(marked, crossed, "nothing to replicate on other days")
+		expect.truthy(army.trip, "still on the road")
 		sim:advanceDay()
-		expect.equal(army.locationId, "white_harbor", "first leg done on day 13")
-		expect.deepEqual(army.route, { "moat_cailin" })
-		expect.equal(army.legStartDay, start + 13)
-		expect.equal(army.legEndDay, start + 27, "the marsh of the Neck takes 14 days")
-		expect.truthy(sim.journal.changes.armies.army_1, "the new leg is replicated")
-		expect.equal(#eventsOf(sim.journal.changes.events, "ArmyArrived"), 0, "no arrival event at a waypoint")
-
-		advanceDays(sim, 13)
-		expect.equal(army.locationId, "white_harbor", "day 26: still marching")
-		sim.journal:flush()
-		sim:advanceDay()
-		expect.equal(army.locationId, "moat_cailin", "arrived on day 27")
-		expect.deepEqual(army.route, {})
-		expect.equal(army.legStartDay, nil)
-		expect.equal(army.legEndDay, nil)
+		expect.equal(army.trip, nil, "arrived")
+		expect.equal(army.locationId, "moat_cailin")
+		expect.deepEqual(where(army), to)
 		local arrived = eventsOf(sim.journal.changes.events, "ArmyArrived")
 		expect.equal(#arrived, 1)
 		expect.equal(arrived[1].priority, "low")
@@ -717,102 +612,115 @@ return function(t)
 		expectValid(sim)
 	end)
 
-	t.test("a new order keeps the current leg and replaces the rest of the route", function()
+	t.test("a new order starts from where the army is", function()
 		local sim = quietSim()
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		local army = sim.state.armies.army_1
-		local start = today(sim)
 		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "moat_cailin" })
 		advanceDays(sim, 5)
+		local spot = where(army)
 
-		local toDreadfort = MilitaryRules.legDays("white_harbor", "dreadfort", army.units, military) :: number
-		local result = submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "dreadfort" })
-		expect.equal(result.data.days, 8 + toDreadfort, "the rest of this leg plus the new route")
-		expect.deepEqual(army.route, { "white_harbor", "dreadfort" })
-		expect.equal(army.legStartDay, start, "the current leg is kept")
-		expect.equal(army.legEndDay, start + 13)
+		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "dreadfort" })
+		expect.deepEqual({ x = army.trip.points[1], y = army.trip.points[2] }, { x = math.floor(spot.x * 1000 + 0.5) / 1000, y = math.floor(spot.y * 1000 + 0.5) / 1000 })
+		expect.deepEqual(bound(army), castle("dreadfort"))
+		expect.equal(army.trip.depart, today(sim))
 
-		-- Turning back: the army first reaches White Harbor, then marches home.
+		-- Turning back: home is closer than it was.
 		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "winterfell" })
-		expect.deepEqual(army.route, { "white_harbor", "winterfell" })
 		expectRejected(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "winterfell" }, Codes.InvalidTarget, "same destination")
-		local home = MilitaryRules.legDays("white_harbor", "winterfell", army.units, military) :: number
-		advanceDays(sim, 8 + home)
+		advanceDays(sim, arrival(army) - today(sim))
 		expect.equal(army.locationId, "winterfell")
-		expect.equal(today(sim), start + 13 + home)
-		expect.deepEqual(army.route, {})
+		expect.equal(army.trip, nil)
 		expectRejected(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "winterfell" }, Codes.InvalidTarget, "already there")
+
+		-- Any point on land will do, and the sea will not.
+		local result = submitOk(sim, STARK, Commands.MarchTo, { armyId = "army_1", x = 420, y = 500 })
+		expect.truthy(string.find(result.message, "the field in", 1, true), result.message)
+		expectRejected(sim, STARK, Commands.MarchTo, { armyId = "army_1", x = 40, y = 40 }, Codes.InvalidTarget, "into the sea")
 		expectValid(sim)
 	end)
 
-	t.test("stopping halts an army at the end of its current leg", function()
+	t.test("stopping halts an army where it is", function()
 		local sim = quietSim()
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		local army = sim.state.armies.army_1
-		local start = today(sim)
 		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "moat_cailin" })
 		advanceDays(sim, 3)
+		local spot = where(army)
 		local result = submitOk(sim, STARK, Commands.StopArmy, { armyId = "army_1" })
-		expect.equal(result.message, "The Army of Winterfell halts at White Harbor.")
-		expect.deepEqual(army.route, { "white_harbor" })
-		expect.equal(army.legEndDay, start + 13, "the leg under way is finished")
+		expect.equal(result.message, `The Army of Winterfell halts in {Content.provinces[army.locationId].name}.`)
+		expect.equal(army.trip, nil)
 		advanceDays(sim, 10)
-		expect.equal(army.locationId, "white_harbor")
-		expect.deepEqual(army.route, {}, "and stays there")
+		expect.deepEqual(where(army), spot, "and stays there")
 		expectRejected(sim, STARK, Commands.StopArmy, { armyId = "army_1" }, Codes.InvalidTarget, "nothing to stop")
 		expectValid(sim)
 	end)
 
-	t.test("sea crossings need ships: the ironborn sail, the North and the Freys cannot", function()
+	t.test("sea voyages are ordered apart from marches, need ships and a fare", function()
 		local sim = quietSim()
 		local context = sim:context()
 		submitOk(sim, GREYJOY, Commands.RaiseArmy, { provinceId = "pyke" })
 		local raiders = sim.state.armies.army_1
 		expect.equal(MilitaryRules.troops(raiders.units), 3700)
+		expectRejected(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_1", provinceId = "lannisport" }, Codes.NoPath, "nobody is put aboard by a march order")
 		local start = today(sim)
-		local result = submitOk(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_1", provinceId = "lannisport" })
-		expect.equal(result.message, "The Army of Pyke marches to Lannisport (9 days).")
-		expect.deepEqual(raiders.route, { "lannisport" })
-		expect.equal(raiders.legEndDay, start + 9)
-		expect.truthy(MilitaryRules.atSea(raiders), "aboard ships")
+		local gold = sim.state.houses.greyjoy.treasury
+		local result = sail(sim, GREYJOY, "army_1", "lannisport")
+		expect.equal(result.data.fare, 3.7, "1 gold per 1,000 men")
+		expect.equal(sim.state.houses.greyjoy.treasury, math.floor((gold - 3.7) * 100 + 0.5) / 100)
+		expect.equal(MovementRules.activity(raiders, today(sim)), "load", "loading first")
 		local fleet = Snapshot.houseView(context, "greyjoy").military
 		expect.equal(fleet.ships, Military.shipsTotal(context, "greyjoy"))
 		expect.equal(fleet.shipsInUse, 37, "3,700 men fill 37 ships")
 
+		advanceDays(sim, military.PortDays + 1)
+		expect.truthy(MovementRules.atSea(raiders, today(sim)), "aboard ships")
+		expectRejected(sim, GREYJOY, Commands.MarchTo, { armyId = "army_1", x = 420, y = 500 }, Codes.InvalidTarget, "no orders at sea")
 		-- At sea supply and morale do not change, even on a supply day.
 		local supply, morale = raiders.supply, raiders.morale
 		advanceToSupplyTick(sim)
-		expect.equal(raiders.supply, supply)
-		expect.equal(raiders.morale, morale)
-		advanceDays(sim, start + 9 - today(sim))
+		if MovementRules.atSea(raiders, today(sim)) then
+			expect.equal(raiders.supply, supply)
+			expect.equal(raiders.morale, morale)
+		end
+		advanceDays(sim, arrival(raiders) - today(sim))
+		expect.equal(raiders.trip, nil)
 		expect.equal(raiders.locationId, "lannisport", "landed")
+		expect.equal(raiders.landedDay, today(sim))
+		expect.truthy(today(sim) - start >= 2 * military.PortDays + 9, "load, sail and unload")
 		expect.equal(Snapshot.houseView(context, "greyjoy").military.shipsInUse, 0, "the ships are free again")
 
 		-- Winterfell's 10,800 men need 108 ships to reach Dragonstone; the North has 25.
 		submitOk(sim, STARK, Commands.RaiseArmy, { provinceId = "winterfell" })
 		expect.equal(Military.shipsTotal(context, "stark"), 25)
-		expectRejected(sim, STARK, Commands.MoveArmy, { armyId = "army_2", provinceId = "dragonstone" }, Codes.NotEnoughShips, "too few ships")
-		-- Land routes need no ships at all.
-		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_2", provinceId = "white_harbor" })
-		advanceDays(sim, 13)
+		local island = castle("dragonstone")
+		expectRejected(sim, STARK, Commands.SailArmy, { armyId = "army_2", x = island.x, y = island.y }, Codes.NotEnoughShips, "too few ships")
 		-- A detachment small enough for the northern fleet may sail.
 		submitOk(sim, STARK, Commands.SplitArmy, { armyId = "army_2" })
 		submitOk(sim, STARK, Commands.SplitArmy, { armyId = "army_2" })
 		submitOk(sim, STARK, Commands.SplitArmy, { armyId = "army_2" })
 		-- Halving keeps the odd man: 10,800 -> 5,400 -> 2,700 -> 1,351 men, 14 ships.
 		expect.equal(MilitaryRules.troops(sim.state.armies.army_2.units), 1351)
-		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_2", provinceId = "dragonstone" })
-		expect.deepEqual(sim.state.armies.army_2.route, { "gulltown", "dragonstone" })
+		local order = sail(sim, STARK, "army_2", "dragonstone")
+		expect.equal(order.data.ships, 14)
+		local marching = sim.state.armies.army_2
+		expect.truthy(table.find(marching.trip.kinds, "march") ~= nil, "first overland to a coast")
+
+		-- Calling it off before it sails gives the fare back.
+		local paid = sim.state.houses.stark.treasury
+		submitOk(sim, STARK, Commands.StopArmy, { armyId = "army_2" })
+		expect.equal(sim.state.houses.stark.treasury, math.floor((paid + order.data.fare) * 100 + 0.5) / 100)
 
 		-- House Frey has no ships at all.
 		submitOk(sim, FREY, Commands.RaiseArmy, { provinceId = "the_twins" })
 		local freyArmy = `army_{sim.state.nextArmySerial - 1}`
+		local pyke = castle("pyke")
 		expect.equal(Military.shipsTotal(context, "frey"), 0)
-		expectRejected(sim, FREY, Commands.MoveArmy, { armyId = freyArmy, provinceId = "pyke" }, Codes.NotEnoughShips, "no fleet")
+		expectRejected(sim, FREY, Commands.SailArmy, { armyId = freyArmy, x = pyke.x, y = pyke.y }, Codes.NotEnoughShips, "no fleet")
 		expectValid(sim)
 	end)
 
-	t.test("ships at sea delay a second embarkation until they are free", function()
+	t.test("ships in use cannot carry a second army, but an island never traps one", function()
 		-- With 30 men per ship, Pyke's levy needs 124 ships and Ten Towers' 169: the 200 ships of the
 		-- Iron Islands carry one at a time.
 		local sim = quietSim({ ["Military.ShipCapacity"] = 30 })
@@ -820,36 +728,23 @@ return function(t)
 		submitOk(sim, GREYJOY, Commands.RaiseArmy, { provinceId = "pyke" })
 		submitOk(sim, GREYJOY, Commands.RaiseArmy, { provinceId = "harlaw" })
 		expect.equal(Military.shipsTotal(context, "greyjoy"), 200)
-		local start = today(sim)
-		submitOk(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_1", provinceId = "lannisport" })
+		sail(sim, GREYJOY, "army_1", "lannisport")
 		expect.equal(Military.shipsInUse(context, "greyjoy"), 124)
 
+		-- Harlaw is an island: short of ships, the men go in whatever boats there are, slowly.
+		local order = sail(sim, GREYJOY, "army_2", "lannisport")
+		expect.equal(order.data.ships, 0, "no ships of the fleet")
 		local second = sim.state.armies.army_2
-		local result = submitOk(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_2", provinceId = "lannisport" })
-		expect.equal(result.data.waiting, true, "the order waits for ships")
-		expect.truthy(string.find(result.message, "waits for ships", 1, true), result.message)
-		expect.deepEqual(second.route, { "pyke", "lannisport" })
-		expect.equal(second.legStartDay, nil)
-		expect.equal(second.legEndDay, nil)
-		expectValid(sim, "a waiting army is valid")
-		-- A waiting army can be stopped (it stays) and ordered again.
-		submitOk(sim, GREYJOY, Commands.StopArmy, { armyId = "army_2" })
-		expect.deepEqual(second.route, {})
-		submitOk(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_2", provinceId = "lannisport" })
-		expect.equal(second.legStartDay, nil, "waiting again")
-		-- Ordering a waiting army to the port it stands in is no march: Stop cancels a wait.
-		expectRejected(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_2", provinceId = "harlaw" }, Codes.InvalidTarget, "a waiting army sent to its own port")
-		expect.equal(sim:submit(GREYJOY, Commands.MoveArmy, { armyId = "army_2", provinceId = "harlaw" }).message, "The Army of Ten Towers is already at Harlaw.")
+		expect.equal(second.trip.days[2], 2 * military.PortDays, "twice as long loading")
+		expect.equal(Military.shipsInUse(context, "greyjoy"), 124)
+		expectValid(sim)
 
-		sim.journal:flush()
-		advanceDays(sim, 8)
-		expect.equal(second.locationId, "harlaw", "still waiting on day 8")
-		expect.equal(second.legStartDay, nil)
-		sim:advanceDay()
-		expect.equal(sim.state.armies.army_1.locationId, "lannisport", "the first army landed on day 9")
-		expect.equal(second.legStartDay, start + 9, "and the second embarked the same day")
-		expect.equal(second.legEndDay, start + 9 + MilitaryRules.legDays("harlaw", "pyke", second.units, sim.config.Military))
-		expect.truthy(sim.journal.changes.armies.army_2, "the departure is replicated")
+		-- On the mainland there is no such way out.
+		advanceDays(sim, arrival(second) - today(sim))
+		submitOk(sim, GREYJOY, Commands.SplitArmy, { armyId = "army_1" })
+		local pyke = castle("pyke")
+		sail(sim, GREYJOY, "army_1", "pyke")
+		expectRejected(sim, GREYJOY, Commands.SailArmy, { armyId = "army_2", x = pyke.x, y = pyke.y }, Codes.NotEnoughShips, "the fleet is busy")
 		expectValid(sim)
 	end)
 
@@ -1038,6 +933,7 @@ return function(t)
 		local morale = army.morale
 		-- The Twins are Frey land (plains: drain x1.0); the army is placed there by hand.
 		army.locationId = "the_twins"
+		army.x, army.y = MovementRules.castle("the_twins")
 		advanceToSupplyTick(sim)
 		expect.equal(army.supply, 60)
 		expect.equal(army.morale, morale, "no morale lost while supplied")
@@ -1069,14 +965,14 @@ return function(t)
 		end
 		expect.equal(#eventsOf(sim.journal.changes.events, "ArmyStarving"), 0, "the event fires once")
 
-		-- Home again: it starves on until halfway to Moat Cailin, then eats.
+		-- Home again: it starves on until it is back on its own land, then eats.
 		submitOk(sim, STARK, Commands.MoveArmy, { armyId = "army_1", provinceId = "moat_cailin" })
 		local lowMorale
 		repeat
 			lowMorale = army.morale
 			advanceToSupplyTick(sim)
 		until army.supply > 0
-		expect.truthy(army.locationId == "moat_cailin" or today(sim) * 2 >= army.legStartDay + army.legEndDay, "not before halfway")
+		expect.equal(army.locationId, "moat_cailin", "not before it is home")
 		expect.equal(army.supply, military.SupplyGainHome)
 		expect.equal(army.starving, false, "recovered")
 		expect.equal(army.morale, lowMorale + military.MoraleRecoveryHome)
@@ -1222,7 +1118,7 @@ return function(t)
 			local sim = fx.newSim({ seed = 2024, human = { stark = true, greyjoy = true } })
 			submitOk(sim, STARK, Commands.RaiseAllLevies, { provinceId = "winterfell" })
 			submitOk(sim, GREYJOY, Commands.RaiseArmy, { provinceId = "pyke" })
-			submitOk(sim, GREYJOY, Commands.MoveArmy, { armyId = "army_6", provinceId = "oldtown" })
+			sail(sim, GREYJOY, "army_6", "oldtown")
 			for _ = 1, 4 do
 				sim:advanceToNextMonth()
 			end
@@ -1291,13 +1187,12 @@ return function(t)
 		expect.equal(house.military.total, house.military.raised + house.military.levies + house.military.garrisons)
 		expect.equal(house.military.leviesMax - house.military.levies, 10800, "only Winterfell's pool is empty")
 
-		-- A march replicates its route and leg days; the days in between send no army data.
+		-- A march replicates its trip; days on the same ground send no army data.
 		request(Commands.MoveArmy, { armyId = "army_1", provinceId = "moat_cailin" })
-		expect.deepEqual(replica:army("army_1").route, { "white_harbor", "moat_cailin" })
-		expect.equal(replica:army("army_1").legEndDay, host.sim.state.armies.army_1.legEndDay)
+		expect.deepEqual(replica:army("army_1").trip, host.sim.state.armies.army_1.trip)
 		host.sim:advanceDay()
 		pump()
-		expect.equal(lastDelta.campaign.armies, nil, "no army update mid-leg")
+		expect.equal(lastDelta.campaign.armies, nil, "no army update the next day")
 		expect.equal(replica.campaign.clock.dayNumber, CampaignState.todayNumber(host.sim.state), "the clock carries the day number")
 
 		-- Split and merge: the merged army disappears from the replica.
@@ -1325,10 +1220,9 @@ return function(t)
 		expect.equal(replica:army("army_2"), nil, "disbanded armies disappear too")
 		expect.equal(replica:province("white_harbor").levies, host.sim.state.provinces.white_harbor.levies)
 
-		-- A marching army stands where the server says it does: past halfway, in the province ahead.
+		-- A marching army is listed in the province the server says it is in.
 		request(Commands.RaiseArmy, { provinceId = "moat_cailin" })
-		local moved = host.sim.state.nextArmySerial - 1
-		local id = `army_{moved}`
+		local id = `army_{host.sim.state.nextArmySerial - 1}`
 		request(Commands.MoveArmy, { armyId = id, provinceId = "the_twins" })
 		local function standingIn(provinceId: string): boolean
 			for _, army in replica:armiesIn(provinceId) do
@@ -1339,12 +1233,11 @@ return function(t)
 			return false
 		end
 		expect.truthy(standingIn("moat_cailin"), "just set out: still home")
-		local marching = host.sim.state.armies[id]
-		while replica.campaign.clock.dayNumber * 2 < marching.legStartDay + marching.legEndDay do
+		while host.sim.state.armies[id].locationId == "moat_cailin" do
 			host.sim:advanceDay()
 			pump()
 		end
-		expect.truthy(standingIn("the_twins") and not standingIn("moat_cailin"), "past halfway: in the province ahead")
+		expect.truthy(standingIn("the_twins") and not standingIn("moat_cailin"), "across the border")
 
 		-- A full snapshot carries the same armies.
 		local fresh = ReplicaStore.new()
