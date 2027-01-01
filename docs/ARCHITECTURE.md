@@ -434,6 +434,10 @@ field by field).
   `UI/CharacterFigure` (a figure of plain parts from `Data/Characters/CharacterLooks` and the house
   colours, in a ViewportFrame; the house crest if it cannot be built) and `UI/Landscape` (the
   opening screen's scenery). All presentation: nothing here is replicated state.
+* Avatars: the characters listed in `Data/Characters/CharacterAvatars` are real R15 models. The
+  server (`Services/AvatarService`) builds them once from HumanoidDescriptions into the
+  `ReplicatedStorage.CharacterAvatars` folder; `UI/CharacterFigure` copies them into a ViewportFrame
+  with a WorldModel (needed for joints and animation) and shows the house crest until they arrive.
 * `tools/mapgen/generate_map.py` regenerates the outline block of `MapData` from the reference
   map; `tools/mapgen/build_sigils.py` regenerates `SigilArt` from `tools/mapgen/sigils/*.py`.
 

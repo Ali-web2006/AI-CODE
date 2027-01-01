@@ -2,7 +2,7 @@
 
 ## Results at the audit (commit `3767a3e`)
 
-Since M2 and the two-level map: 183 scenario tests (A-Q) pass, the server's services are tested
+Since M2 and the two-level map: 185 scenario tests (A-Q) pass, the server's services are tested
 with stand-ins for Roblox (`n_adapters.spec.luau`), and save safety and army integrity have their
 own scenarios.
 

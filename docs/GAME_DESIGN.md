@@ -372,8 +372,9 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
   * Martial decides who leads the house's armies and improves their strength rating.
   * Traits modify taxes, court costs, envoys and AI personality.
 * Births, deaths, marriages and succession arrive in Phase 6.
-* Every character has a page and a 3D figure: plain Roblox parts set by age, sex, build, hair and
-  beard, dressed in house colours. Our own designs, not any show's.
+* Every character has a page and a 3D figure. Eddard, Cersei and Robert are Roblox R15 avatars
+  (a trial, to be judged before the rest are redone); the others are plain Roblox parts set by age,
+  sex, build, hair and beard, dressed in house colours. Our own designs, not any show's.
 * Each house shows a starting difficulty from its income: Easy (Tyrell, Lannister, Baratheon),
   Medium (Stark, Arryn, Tully, Martell), Hard (Frey, Greyjoy, Bolton).
 
@@ -412,7 +413,7 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     holding icon also gets a "Garrison 1,800" label, shown from the zoom at which icons appear.
 * Gold outlines: thin around your own provinces, thick around the selected one.
 * Framing and zoom levels (all tunable in UI/MapConfig.luau; the levels count from the wide
-  view): the map opens on the **wide view**, filling the width, centred on the player's seat. [ ]
+  view): the map opens on the **wide view**, filling the uncovered width, centred on the player's seat. [ ]
   shows all of Westeros (the furthest out) and returns; the view never pans off into empty sea.
   * **Wide view and out:** each great realm is one solid colour with its name, inside a black
     border; castle icons without names.
@@ -435,7 +436,9 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
   * A host with a save the running campaign does not yet write to sees their lord in his region's
     country, with **Continue** and **New game**.
   * Everyone else gets the **map table**: the game's one map, ten crests along the bottom, and a
-    panel. Picking a house (by land or crest) glides to its seat and shows crest, difficulty, the
+    panel. The map shows about two thirds of Westeros from top to bottom. Picking a house (by land
+    or crest) glides to its seat at that zoom, outlines its lands in thick gold, fades the other
+    realms and shows crest, difficulty, the
     lord in 3D, gold, income, men, lands and family, with **Lead this house**. A house another
     player leads names them and cannot be led.
   * The save (Load, New game) and the players are on the panel. On a phone the panel is a sheet
