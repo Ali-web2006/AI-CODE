@@ -33,6 +33,8 @@ export type Context = {
 	-- Shows a tab (and the side panel if it was hidden).
 	showTab: (tab: Tab) -> (),
 	focusHouse: (houseId: string) -> (),
+	-- Opens a character's page over the current screen.
+	showCharacter: (characterId: string) -> (),
 	notify: (text: string, tone: string) -> (),
 	isCompact: () -> boolean,
 }

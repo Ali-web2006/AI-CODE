@@ -48,6 +48,7 @@ local UIFolder = script.Parent.Parent.UI
 local ArmyInfo = require(UIFolder.ArmyInfo)
 local ArmyPanel = require(UIFolder.ArmyPanel)
 local CampaignMenu = require(UIFolder.CampaignMenu)
+local CharacterPage = require(UIFolder.CharacterPage)
 local ChroniclePanel = require(UIFolder.ChroniclePanel)
 local DiplomacyPanel = require(UIFolder.DiplomacyPanel)
 local LobbyScreen = require(UIFolder.LobbyScreen)
@@ -136,6 +137,7 @@ function UIController.start()
 	local sendMove: (string, string) -> ()
 	local showTab: (UIContext.Tab) -> ()
 	local focusHouse: (string) -> ()
+	local characterPage: CharacterPage.CharacterPage
 
 	local ctx: UIContext.Context = {
 		store = store,
@@ -170,6 +172,9 @@ function UIController.start()
 		end,
 		focusHouse = function(houseId: string)
 			focusHouse(houseId)
+		end,
+		showCharacter = function(characterId: string)
+			characterPage.open(characterId)
 		end,
 		notify = function(text, tone)
 			notifications.toast(text, tone)
@@ -218,10 +223,15 @@ function UIController.start()
 		return scale
 	end)
 
+	characterPage = CharacterPage.mount(mainRoot, ctx)
+
 	MapController.mount(mapArea, {
 		store = store,
 		getScale = function()
 			return scale
+		end,
+		isBlocked = function()
+			return characterPage.isOpen()
 		end,
 		onSelect = function(provinceId)
 			local armyId = pendingMoveArmyId
@@ -579,6 +589,9 @@ function UIController.start()
 		end
 		safely("lobby", function()
 			lobby.update(changes)
+		end)
+		safely("character page", function()
+			characterPage.update(changes)
 		end)
 		if inGame then
 			safely("top bar", function()

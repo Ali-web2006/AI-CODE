@@ -33,4 +33,19 @@ function CharacterRules.age(character: CharacterLike, now: GameTypes.Date): numb
 	return CalendarDate.yearsBetween(character.birthDate, reference)
 end
 
+-- The children of a character, whichever parent they are: oldest first, twins by id.
+function CharacterRules.childrenOf(characters: { [string]: any }, parentId: string): { any }
+	local children = {}
+	for _, character in characters do
+		if character.fatherId == parentId or character.motherId == parentId then
+			table.insert(children, character)
+		end
+	end
+	table.sort(children, function(a, b)
+		local order = CalendarDate.compare(a.birthDate, b.birthDate)
+		return if order == 0 then (a.id :: string) < b.id else order < 0
+	end)
+	return children
+end
+
 return CharacterRules

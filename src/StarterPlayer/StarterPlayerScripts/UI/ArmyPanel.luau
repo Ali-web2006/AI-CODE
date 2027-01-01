@@ -450,7 +450,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		-- overflow the value column of a narrow panel.
 		local stats = vertical(2, detail)
 		local leader = ArmyInfo.commander(store, army)
-		local commander = UI.statRow("Commander", ArmyInfo.commanderName(store, army), 1, stats)
+		local commander = UI.statRow("Commander", ArmyInfo.commanderName(store, army), 1, stats, if leader then Colors.Burgundy else nil)
 		Tooltip.setText(
 			commander,
 			if leader
@@ -458,6 +458,11 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 				else "Nobody leads this army: every adult of the house already commands one."
 		)
 		if leader then
+			-- The whole row opens the commander's page.
+			local link = UI.create("TextButton", { Name = "CommanderLink", BackgroundTransparency = 1, Text = "", Size = UDim2.fromScale(1, 1), Parent = commander })
+			link.Activated:Connect(function()
+				ctx.showCharacter(leader.id)
+			end)
 			local martial = UI.statRow("Martial", tostring(leader.skills.martial), 2, stats)
 			Tooltip.setText(
 				martial,

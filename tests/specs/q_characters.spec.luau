@@ -55,4 +55,18 @@ return function(t)
 		expect.truthy(lowest.easy > highest.medium and lowest.medium > highest.hard, "richer houses are the easier ones")
 		expect.equal(#Content.houseIds, 10)
 	end)
+
+	t.test("children are listed oldest first, whoever the parent", function()
+		local characters = fx.newSim().state.characters
+		local function ids(parentId: string): { string }
+			local found = {}
+			for _, child in CharacterRules.childrenOf(characters, parentId) do
+				table.insert(found, child.id)
+			end
+			return found
+		end
+		expect.deepEqual(ids("eddard_stark"), { "jon_snow", "robb_stark", "sansa_stark", "arya_stark", "bran_stark", "rickon_stark" })
+		expect.deepEqual(ids("joanna_lannister"), { "cersei_lannister", "jaime_lannister", "tyrion_lannister" })
+		expect.deepEqual(ids("rickon_stark"), {})
+	end)
 end

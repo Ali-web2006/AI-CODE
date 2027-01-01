@@ -101,6 +101,7 @@ export type Options = {
 	onCommand: (provinceId: string) -> (),
 	-- A right-click on an army token (a march order to where that army stands).
 	onCommandArmy: (armyId: string) -> (),
+	isBlocked: () -> boolean, -- something modal covers the map: ignore wheel and pinch
 }
 
 -- Path2D strokes are opaque (scripts cannot set Path2D.Transparency).
@@ -1070,7 +1071,7 @@ local function bindInput(dragCatcher: TextButton)
 				Tooltip.refresh(dragCatcher)
 			end
 		end
-		if input.UserInputType == Enum.UserInputType.MouseWheel and pointerInside then
+		if input.UserInputType == Enum.UserInputType.MouseWheel and pointerInside and not options.isBlocked() then
 			wheelZoom(if input.Position.Z > 0 then 1 else -1, toLocal(input.Position))
 		end
 	end)
@@ -1110,7 +1111,7 @@ local function bindInput(dragCatcher: TextButton)
 	-- Two fingers: the zoom follows the pinch about the fingers' midpoint, and the map follows the
 	-- midpoint as it moves (two-finger pan). When the pinch ends, the finger still down drags on.
 	UserInputService.TouchPinch:Connect(function(positions, pinchScale, _velocity, state)
-		if not pointerInside and state == Enum.UserInputState.Begin then
+		if (not pointerInside or options.isBlocked()) and state == Enum.UserInputState.Begin then
 			return
 		end
 		if state == Enum.UserInputState.Begin then

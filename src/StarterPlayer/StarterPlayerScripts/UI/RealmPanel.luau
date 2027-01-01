@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CalendarDate = require(ReplicatedStorage.Shared.Util.CalendarDate)
 local CharacterRules = require(ReplicatedStorage.Shared.Rules.CharacterRules)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
+local CharacterPage = require(script.Parent.CharacterPage)
 local Format = require(script.Parent.Format)
 local Theme = require(script.Parent.Theme)
 local Tooltip = require(script.Parent.Tooltip)
@@ -20,40 +21,7 @@ local UIContext = require(script.Parent.UIContext)
 local Colors = Theme.Colors
 local Fonts = Theme.Fonts
 
-local SKILLS = {
-	{ key = "diplomacy", short = "DIP", name = "Diplomacy", effect = "Improves the effect of envoys you send." },
-	{ key = "martial", short = "MAR", name = "Martial", effect = "Leads armies; improves army strength." },
-	{ key = "stewardship", short = "STE", name = "Stewardship", effect = "Raises all tax income by 1.5% per point." },
-	{ key = "intrigue", short = "INT", name = "Intrigue", effect = "Will drive schemes (later phases)." },
-	{ key = "learning", short = "LEA", name = "Learning", effect = "Will matter for faith and counsel (later phases)." },
-	{ key = "prowess", short = "PRO", name = "Prowess", effect = "Personal combat skill (later phases)." },
-}
-
 local RealmPanel = {}
-
-local function traitTooltip(traitId: string): string
-	local trait = Content.traits[traitId]
-	if not trait then
-		return traitId
-	end
-	local lines = { `<b>{trait.name}</b>`, Format.escape(trait.description) }
-	local modifiers = trait.modifiers
-	if modifiers then
-		if modifiers.taxIncome then
-			table.insert(lines, `Tax income {Format.percent(modifiers.taxIncome)}`)
-		end
-		if modifiers.courtUpkeep then
-			table.insert(lines, `Court upkeep {Format.percent(modifiers.courtUpkeep)}`)
-		end
-		if modifiers.relationsGainSent then
-			table.insert(lines, `Envoys sent: {Format.signed(modifiers.relationsGainSent, 0)} relations`)
-		end
-		if modifiers.relationsGainReceived then
-			table.insert(lines, `Envoys received: {Format.signed(modifiers.relationsGainReceived, 0)} relations`)
-		end
-	end
-	return table.concat(lines, "\n")
-end
 
 function RealmPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 	local store = ctx.store
@@ -74,16 +42,24 @@ function RealmPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Pane
 		local clock = store.campaign.clock
 		local age = if clock then CharacterRules.age(character :: any, clock.date) else 0
 		local status = if character.alive then `age {age}` else `died {character.deathDate.year} AC, aged {age}`
-		local label = UI.label({
-			text = `<b>{Format.escape(CharacterRules.displayName(character :: any))}</b> <font color="#6C5A42">· {relationLabel} · {status}</font>`,
-			rich = true,
-			size = Theme.TextSize.Body,
-			order = order,
-			parent = parentFrame,
+		local link = UI.create("TextButton", {
+			Name = `Relative_{character.id}`,
+			BackgroundTransparency = 1,
+			AutoButtonColor = false,
+			RichText = true,
+			Text = `<b>{Format.escape(CharacterRules.displayName(character :: any))}</b> <font color="#6C5A42">· {relationLabel} · {status}</font>`,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = Colors.Ink,
+			TextTransparency = if character.alive then 0 else 0.35,
+			TextSize = Theme.TextSize.Body,
+			FontFace = Fonts.Body,
+			Size = UDim2.new(1, 0, 0, Theme.TextSize.Body + 8),
+			LayoutOrder = order,
+			Parent = parentFrame,
 		})
-		if not character.alive then
-			label.TextTransparency = 0.35
-		end
+		link.Activated:Connect(function()
+			ctx.showCharacter(character.id)
+		end)
 	end
 
 	local function render()
@@ -135,26 +111,19 @@ function RealmPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Pane
 				order = 2,
 				parent = card,
 			})
-			local skills = UI.create("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 3, Parent = card })
-			UI.create("UIGridLayout", { CellSize = UDim2.new(1 / 6, -4, 1, 0), CellPadding = UDim2.fromOffset(4, 0), SortOrder = Enum.SortOrder.LayoutOrder, Parent = skills })
-			for index, skill in SKILLS do
-				local cell = UI.create("Frame", { BackgroundColor3 = Colors.ParchmentDeep, LayoutOrder = index, Parent = skills })
-				UI.corner(cell, 4)
-				local value = UI.label({ text = tostring(ruler.skills[skill.key]), font = Fonts.Heading, size = Theme.TextSize.Large, align = Enum.TextXAlignment.Center, parent = cell })
-				value.Size = UDim2.new(1, 0, 0, 22)
-				local caption = UI.label({ text = skill.short, size = 11, font = Fonts.BodyBold, color = Colors.InkMuted, align = Enum.TextXAlignment.Center, parent = cell })
-				caption.Position = UDim2.fromOffset(0, 22)
-				caption.Size = UDim2.new(1, 0, 0, 16)
-				Tooltip.setText(cell, `<b>{skill.name} {ruler.skills[skill.key]}</b>\n{skill.effect}`)
-			end
-			local traits = UI.create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 4, Parent = card })
-			local traitLayout = UI.list(traits, "horizontal", 6)
-			traitLayout.Wraps = true
-			for index, traitId in ruler.traits do
-				local trait = Content.traits[traitId]
-				local chip = UI.chip(trait and trait.name or traitId, Colors.Burgundy, Colors.TextOnDark, index, traits)
-				Tooltip.setText(chip, traitTooltip(traitId))
-			end
+			CharacterPage.skillGrid(ruler.skills, 3, card)
+			CharacterPage.traitChips(ruler.traits, 4, card)
+			local view = UI.button({
+				text = "Character page",
+				variant = "ghost",
+				size = UDim2.new(1, 0, 0, 30),
+				order = 5,
+				parent = card,
+				onActivated = function()
+					ctx.showCharacter(ruler.id)
+				end,
+			})
+			view.Name = `Relative_{ruler.id}`
 
 			-- Family
 			UI.sectionHeader("Family", 5, content)
@@ -170,15 +139,7 @@ function RealmPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Pane
 			add(ruler.fatherId and store:character(ruler.fatherId), "father")
 			add(ruler.motherId and store:character(ruler.motherId), "mother")
 			add(ruler.spouseId and store:character(ruler.spouseId), "spouse")
-			local children = {}
-			for _, character in store.campaign.characters or {} do
-				if character.fatherId == ruler.id or character.motherId == ruler.id then
-					table.insert(children, character)
-				end
-			end
-			table.sort(children, function(a, b)
-				return CalendarDate.compare(a.birthDate, b.birthDate) < 0
-			end)
+			local children = CharacterRules.childrenOf(store.campaign.characters or {}, ruler.id)
 			for _, child in children do
 				add(child, if child.bastard then "natural child" elseif child.sex == "male" then "son" else "daughter")
 			end

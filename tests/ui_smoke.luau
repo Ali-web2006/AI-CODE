@@ -731,6 +731,18 @@ local function statValue(label: string)
 end
 check(commander.id == "eddard_stark" and statValue("Commander") == "Eddard Stark", "the Military tab shows the army's commander")
 check(statValue("Martial") == tostring(commander.skills.martial), "and the commander's martial")
+do
+	local link = guiRoot():FindFirstChild("CommanderLink", true)
+	check(link ~= nil, "the commander's name is a link")
+	if link then
+		click(link)
+		local page = guiRoot():FindFirstChild("CharacterPage", true)
+		check(page.Visible and page:FindFirstChild("CharacterName", true).Text == "Eddard Stark" and page:FindFirstChild("Figure_eddard_stark", true) ~= nil,
+			"to their page, with their 3D figure")
+		click(findByText("Close", "TextButton"))
+		check(not page.Visible, "which closes again")
+	end
+end
 check(findContaining("Idle at Winterfell") ~= nil, "the Military tab shows the army idle")
 local function edge(armyToken)
 	return armyToken:FindFirstChild("Banner"):FindFirstChild("UIStroke").Thickness
@@ -1987,6 +1999,68 @@ local function figureChecks()
 	table.remove(handlerErrors)
 end
 figureChecks()
+
+-- Character pages --------------------------------------------------------------------------------
+local function characterPageChecks()
+	click(findByText("Realm", "TextButton"))
+	local page = guiRoot():FindFirstChild("CharacterPage", true)
+	local function follow(characterId: string, within)
+		local link = within:FindFirstChild(`Relative_{characterId}`, true)
+		check(link ~= nil, `there is a link to {characterId}`)
+		if link then
+			click(link)
+		end
+	end
+	local function shows(name: string): boolean
+		return page.Visible and page:FindFirstChild("CharacterName", true).Text == name
+	end
+	follow("tywin_lannister", guiRoot():FindFirstChild("RealmPanel", true))
+	check(shows("Tywin Lannister"), "the Realm tab opens its ruler's page")
+	mapRoot.MouseEnter:Fire()
+	settle()
+	local zoomBefore = canvasZoom()
+	services.UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseWheel, Position = roblox.Vector3.new(640, 360, 1) })
+	settle()
+	check(canvasZoom() == zoomBefore, "while a page is open the wheel does not zoom the map behind it")
+	follow("cersei_lannister", page)
+	check(shows("Cersei Lannister"), "a child's name opens the child's page")
+	for _, relativeId in { "tywin_lannister", "joanna_lannister", "robert_baratheon", "joffrey_baratheon", "myrcella_baratheon", "tommen_baratheon" } do
+		check(page:FindFirstChild(`Relative_{relativeId}`, true) ~= nil, `parents, spouse and children are listed ({relativeId})`)
+	end
+	follow("joanna_lannister", page)
+	check(shows("Joanna Lannister") and findContaining("Died 273 AC") ~= nil, "the dead have a page marked with the year they died")
+	click(findByText("Close", "TextButton"))
+	mapRoot.MouseEnter:Fire()
+	services.UserInputService.InputChanged:Fire({ UserInputType = roblox.Enum.UserInputType.MouseWheel, Position = roblox.Vector3.new(640, 360, 1) })
+	settle()
+	check(canvasZoom() ~= zoomBefore, "and with the page closed it zooms again")
+
+	-- Every character has a page.
+	local CharacterPage = requirePath("StarterPlayer.StarterPlayerScripts.UI.CharacterPage")
+	local CharacterRules = requirePath("ReplicatedStorage.Shared.Rules.CharacterRules")
+	local holder = wrap(roblox.Instance.new("Frame"))
+	local pages = CharacterPage.mount(holder, { store = store, isCompact = function()
+		return false
+	end })
+	local shown, incomplete = 0, {}
+	for characterId, character in store.campaign.characters do
+		pages.open(characterId)
+		local whole = holder:FindFirstChild("CharacterName", true).Text == CharacterRules.displayName(character)
+		for _, skill in { "diplomacy", "martial", "stewardship", "intrigue", "learning", "prowess" } do
+			whole = whole and holder:FindFirstChild(`Skill_{skill}`, true) ~= nil
+		end
+		for _, relativeId in { character.fatherId, character.motherId, character.spouseId } do
+			whole = whole and holder:FindFirstChild(`Relative_{relativeId}`, true) ~= nil
+		end
+		if whole then
+			shown += 1
+		else
+			table.insert(incomplete, characterId)
+		end
+	end
+	check(shown == 52, `every character has a page ({shown}; incomplete: {table.concat(incomplete, ", ")})`)
+end
+characterPageChecks()
 
 -- Wrap up -----------------------------------------------------------------------------------------
 task.wait(0) -- let spawned threads settle
