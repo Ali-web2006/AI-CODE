@@ -26,6 +26,7 @@ sea travel is a separate, deliberate choice. Do not add counties, kingdoms or al
 Pictured times: Lannisport→King's Landing about 44 days, Winterfell→Riverrun about 70,
 Sunspear→King's Landing about 82 on foot or 5+26+5 by sea, Pyke→Deepwood Motte 5+32+10+6.
 Today's (lanes): 39, 56, 82, sea 28; Pyke→Wolfswood sail 24.
+New (each house's own levy): 39, 61, 73 on foot, 5+27+5 by sea; Pyke→Wolfswood 5+25+10+11.
 
 ## Rulings (mine; tell the director)
 
@@ -40,6 +41,9 @@ Today's (lanes): 39, 56, 82, sea 28; Pyke→Wolfswood sail 24.
 * Sea fare is paid with the order and refunded if cancelled before sailing.
 * Contact distance 16, castle range 14, merge range 20 (map units).
 * A route blocked by a gate is refused, naming the gate, rather than marched part-way.
+* A voyage embarks nearer the start than the goal and lands nearer the goal (by march time), so
+  "by sea" never means loading and unloading on one beach. Lannisport to King's Landing by sea is
+  therefore 81 days round Dorne.
 
 ## Order of work (tick when committed)
 
@@ -48,5 +52,6 @@ Today's (lanes): 39, 56, 82, sea 28; Pyke→Wolfswood sail 24.
 - [x] Server: positions and trips (`Simulation/Movement`), contact battles and castle sieges
       (`War`), gates, sea trips (`SailArmy`), islands, AI (`WarAI`), save schema 5; all specs pass
       (243).
-- [ ] Client: arrows, dashes, flags, gate rings, bottom bar, Go by sea, marks, colours.
-- [ ] 20-year campaigns rerun, docs, verify, .rbxl and a short test list.
+- [x] Client: arrows, dashes, flags, gate rings, bottom bar, Go by sea, marks, colours.
+- [x] 20-year campaigns rerun (seeds 1, 7, 99, 11, 2024: 2–4 wars each, all ended in peace, no
+      broken rules), docs, verify, .rbxl and a short test list.

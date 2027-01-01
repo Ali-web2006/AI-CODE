@@ -26,8 +26,8 @@ of the map upgrade (Parts B–D) is still to come. See [docs/PHASES.md](docs/PHA
   give ships, calibrated to the lore of 297 AC (the Reach fields the largest host, the Iron
   Islands the largest fleet). Twelve unit types with counters, including a unique unit for each
   great house, are kept in one data table. Houses raise armies from their levies (one province or
-  all at once, gathering at a rally point), led by their best commanders, and march them over
-  roads, rivers, passes and sea lanes, taking days that depend on distance, terrain, connection
+  all at once, gathering at a rally point), led by their best commanders, and march them anywhere
+  on land or send them by sea, taking days that depend on distance, terrain, roads
   and the pace of their men (swift units such as Dornish spearmen and Reach cavalry quicken a
   host). Armies can be stopped, split, merged and disbanded; they cost upkeep for every day in the
   field, live off their own land and starve abroad. Levies refill monthly, but men in armies still
@@ -76,16 +76,17 @@ of the map upgrade (Parts B–D) is still to come. See [docs/PHASES.md](docs/PHA
     `src/StarterPlayer/StarterPlayerScripts/UI/MapConfig.luau`, which explains each number in
     plain words.
 * **Armies in the interface:**
-  * Every army is a banner token on the map in its house's colour, with a small crest and its
-    troop count. It glides smoothly between provinces as the days pass, and the orders of your
-    marching armies are drawn as a dotted route ending in an arrowhead.
+  * Every army is a flag on the map in its house's colour, with a small crest and its troop
+    count. It moves smoothly as the days pass; the road ahead is a solid arrow when marching and
+    dashed blue when sailing.
   * The province panel shows each province's levies, garrison and ships and the armies standing
     there, and raises its levies or calls every levy of your house to it.
   * The Military tab sums up your troops, lists your armies and shows the selected one: its
     commander, strength, composition by unit, morale, supply and orders, with Move, Stop, Split,
     Merge and Disband.
-  * Move by picking a province on the map, or right-click land (or another army's banner) with an
-    army selected. Esc, a right-click or leaving the Military tab cancels.
+  * Right-click land (or another army's flag) with an army selected to march there. Move… then a
+    click opens a bar with March or Go by sea, the days, fare, ships and any gate castle in the
+    way. Esc, a right-click or leaving the Military tab cancels.
   * The Military map mode shades provinces by the men present and labels every garrison.
   * The top bar shows your house's total troops, with a breakdown in its tooltip.
   * Every disabled button says why.
@@ -127,7 +128,7 @@ npm --prefix tools/typecheck install            # official Luau analyzer (WASM),
 
 `verify.sh` runs:
 * a compile check of every file;
-* the 126 scenario tests;
+* the 244 scenario tests;
 * Selene;
 * a Rojo build;
 * a check of the built place;
@@ -145,7 +146,7 @@ default.project.json        Rojo mapping (ReplicatedStorage.Shared, ServerScript
 src/ReplicatedStorage/Shared   config, types, content, pure rules, protocol, text, utilities
 src/ServerScriptService        Bootstrap + Simulation (domain) + App (sessions, routing, saves) + Services (Roblox adapters)
 src/StarterPlayer/...          ClientBootstrap + Controllers (net, state, map, UI) + UI (theme, components, panels)
-tests/                         Lune test runner, harness, specs A–O, place check, UI smoke test, reports
+tests/                         Lune test runner, harness, specs A–S, place check, UI smoke test, reports
 tools/check_roblox_api.py      static Roblox API usage check
 tools/typecheck/               strict Luau type check (official analyzer + Roblox definitions)
 tools/mapgen/                  map geometry generator (traces a reference map) and the house sigils

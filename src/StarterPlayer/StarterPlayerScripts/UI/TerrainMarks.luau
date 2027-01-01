@@ -70,9 +70,9 @@ function TerrainMarks.triangles(): { number }
 	local triangles: { number } = {}
 	for row = 0, MapData.height // SPACING do
 		for column = 0, MapData.width // SPACING do
-			local uneven = (column * 73 + row * 151) % 97
-			local x = column * SPACING + (row % 2) * (SPACING / 2) + uneven % 13 - 6
-			local y = row * SPACING + SPACING / 2 + uneven % 11 - 5
+			local uneven = (column * 7919 + row * 104729 + column * row * 31) % 10007
+			local x = column * SPACING + (row % 2) * (SPACING / 2) + uneven % 25 - 12
+			local y = row * SPACING + SPACING / 2 + (uneven // 25) % 25 - 12
 			local provinceId = MapGrid.provinceAt(x, y)
 			local shape = provinceId and shapeOf(provinceId)
 			-- A mark stays inside its province and clear of the castle.

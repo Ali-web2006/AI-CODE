@@ -2997,6 +2997,9 @@ local function warChecks()
 	check(findByText("Offer white peace", "TextButton") == nil, "the war is gone from Diplomacy")
 
 	-- The march bar: a voyage is its own choice, and an enemy gate castle is named.
+	local function today(): number
+		return requirePath("ServerScriptService.Simulation.CampaignState").todayNumber(state())
+	end
 	local function choose(armyId: string, provinceId: string)
 		click(findByText("Military", "TextButton"))
 		click(map:FindFirstChild(`Army_{armyId}`, true))
@@ -3015,11 +3018,22 @@ local function warChecks()
 	check(countRequests(Commands.SailArmy) == sailings + 1 and state().armies.army_92.trip ~= nil, "Go by sea sends the army to sea")
 	local sailRoute = map:FindFirstChild("Route_army_92", true)
 	check(sailRoute ~= nil and sailRoute:FindFirstChild("Dash") ~= nil, "and its voyage is drawn in dashes")
+	local MovementRules = requirePath("ReplicatedStorage.Shared.Rules.MovementRules")
+	for _ = 1, 80 do
+		if MovementRules.activity(state().armies.army_92, today()) == "sail" then
+			break
+		end
+		passDays(1)
+	end
+	click(findByText("Military", "TextButton"))
+	click(map:FindFirstChild("Army_army_92", true))
+	local atSeaMove = findByText("Move…", "TextButton")
+	check(MovementRules.activity(state().armies.army_92, today()) == "sail" and atSeaMove ~= nil and not enabled(atSeaMove), "a fleet at sea takes no new destination")
 
 	local WarRules = requirePath("ReplicatedStorage.Shared.Rules.WarRules")
 	state().wars[WarRules.key("stark", "arryn")] = {
 		key = WarRules.key("stark", "arryn"), attacker = "stark", defender = "arryn", goalProvinceId = "the_eyrie",
-		startDay = state().dayNumber, battleScore = 0, offers = {},
+		startDay = today(), battleScore = 0, offers = {},
 	}
 	host.sim.journal:markWar()
 	pump()
@@ -3028,6 +3042,10 @@ local function warChecks()
 	choose("army_93", "the_eyrie")
 	check(findByText("In the way", "TextLabel") ~= nil and findByText("The Bloody Gate", "TextLabel") ~= nil and not enabled(findByText("March", "TextButton")),
 		"an enemy gate castle in the way is named and blocks the march")
+	place("army_94", "stark", "gulltown", { levy_spearmen = 2000 })
+	place("army_95", "arryn", "gulltown", { levy_spearmen = 2000 })
+	passDays(1)
+	check(next(state().battles) ~= nil and map.Parent:FindFirstChild("MarchBar") ~= nil, "a battle elsewhere leaves the march bar up")
 	click(findByText("Cancel", "TextButton"))
 	check(map.Parent:FindFirstChild("MarchBar") == nil and findByText("Move…", "TextButton") ~= nil, "Cancel puts the bar away")
 end

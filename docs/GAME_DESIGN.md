@@ -147,7 +147,7 @@ Each house plays differently:
 
 Every province musters **levies**, the men who can be raised into armies, and keeps a
 **garrison**, the men who hold its walls and never march. Ships come from coasts, islands and
-ports. Armies are raised from levies, march over the province graph and cost gold every month.
+ports. Armies are raised from levies, march anywhere on land and cost gold every month.
 Armies fight in war (see War below).
 
 ### Levies, garrisons and ships
@@ -285,20 +285,21 @@ and Greyjoy ×1.06, Stark and Lannister ×1.05, Tully and the minor houses ×1.0
   armies.
 * **Call all levies:** every held province with at least 100 levies raises an army at once. The
   armies raised elsewhere march to the rally province and merge into the army waiting there.
-  A province that cannot reach the rally (an island without enough ships) keeps its levies.
+  A province with no way overland to the rally (an island, or one behind an enemy gate castle)
+  keeps its levies: nobody is put aboard ships without an order.
 * **Commanders:** the best available adult (16 or older) of the house who leads no other army:
   highest martial, then the ruler, then by id. Children never lead; with nobody left an army is
   leaderless until someone is free at the start of a month. Eddard Stark (martial 13) leads the first northern army, Benjen (11) the second.
 * **Split** an idle army of at least 200 men: every unit is halved (the odd man stays), each half
   keeps at least 100 men, morale and supply are copied, and the new half gets the next best
   commander.
-* **Merge** two idle armies in the same province: units are added, morale and supply become
+* **Merge** two idle armies standing close together: units are added, morale and supply become
   head-count-weighted averages, and the commander with the higher martial keeps command.
 * **Disband:** men return at once only to the province the army stands in, if the house holds it,
   up to that pool's maximum; nobody returns at once from foreign land or from ships. The others
   no longer count as under arms, which makes room for the monthly refill. Nothing is refunded.
-* **Where a marching army is:** in the province it left until halfway along the leg, then in the
-  one ahead. Supply and disbanding go by this.
+* **Where a marching army is:** in the province it is standing in at that moment. Supply and
+  disbanding go by this.
 * **Upkeep:** the Winterfell levy costs 18.06 gold a month; Stark's whole levy about 56, against
   a net income of 17.9. Raising everything bankrupts a house within months, so armies are raised
   for a purpose and sent home afterwards. Upkeep is paid for the days an army is in the field:
@@ -307,29 +308,40 @@ and Greyjoy ×1.06, Stark and Lannister ×1.05, Tully and the minor houses ×1.0
 
 ### Movement
 
+Armies have a real position and march to any point on land. The route is found on a hidden grid
+(cells of 10 map units) built from the drawn map by `Shared/Rules/MapGrid`; the server and the
+screen use the same rules, so a preview matches what happens.
+
 ```
-Land leg (days) = ceil(max(1, distance / 12 × connection cost × destination terrain movement cost
-                                / army speed))
-Sea leg (days)  = ceil(max(1, distance / 30))     (terrain and unit speed do not matter at sea)
-Connection cost = road ×0.8, river ×1.0, mountain pass ×1.6, wilderness ×1.5
-Ships needed    = ceil(men / 100)
+March days = Σ (map distance / 11.5 × terrain movement cost / army speed × road factor)
+Road factor      = 0.8 on a road (drawn between the castles of provinces joined by a road or
+                   river), 1.2 off it
+Sea days         = map distance / 30          (terrain and unit speed do not matter at sea)
+Ships needed     = ceil(men / 100)
 ```
 
-* Distances are between the provinces' map positions. Orders take the fastest route in days;
-  between equally fast routes, the alphabetically first one.
-* Sea lanes are used only when the house's whole fleet could carry the army; when the
-  destination can only be reached by sea, the order is refused ("not enough ships").
-* At sea the army needs that many **free** ships: the fleet minus the ships carrying the house's
-  other armies at sea. Otherwise it waits in port and sails as soon as enough ships are free.
-* Examples: Winterfell's levy (pace ×1.05) reaches Moat Cailin in 27 days through White Harbor
-  (13 days by road, then 14 into the marsh of the Neck); Pyke's ironborn sail to Lannisport in 9
-  days; Stark's 25 ships cannot carry 10,800 men to Dragonstone.
-* A new order keeps the leg under way and replaces the rest of the route; **Stop** halts the army
-  at the end of the current leg (a waiting army simply stays).
+* Mountain barriers (`MapData.barriers`) and two corner touches (Moat Cailin–Seagard,
+  Highgarden–Kingsgrave) cannot be crossed. The Wall and the Gift are impassable.
+* **Gate castles** (ringed in gold): Moat Cailin, the Twins, the Bloody Gate, Kingsgrave and
+  Yronwood. An army of a realm at war with the holder can march up to one and back the way it
+  came, but not through, until it takes the castle. An order that would pass is refused, naming
+  the gate.
+* **Going by sea is a separate order.** The army marches to a coast, loads (5 days at a friendly
+  port, 10 elsewhere), sails, unloads (the same) and marches on. The fare is 1 gold per 1,000 men,
+  paid with the order and returned if it is called off before sailing. A landed army fights at 75%
+  strength for 10 days. Ports are port holdings, coastal cities and island castles; friendly means
+  not held by an enemy.
+* A voyage needs that many **free** ships (the fleet minus those carrying the house's other
+  armies), except from an island: there it may always leave, loading in twice the time
+  ("fishing boats"), so no island traps an army.
+* **Stop** halts a marching army where it is. At sea, the fleet finishes the voyage and the army
+  halts once ashore.
+* Typical times with the house's own levy: Lannisport to King's Landing 39 days, Winterfell to
+  Riverrun 61, Sunspear to King's Landing 73 on foot or 37 by sea, Pyke to the Wolfswood 51 by sea.
 
 ### Supply, morale and attrition (every 5 days)
 
-* An army's ground is its leg's destination while marching, otherwise the province it stands in.
+* An army's ground is the province it stands in.
 * On ground its house controls: supply +20 and morale +2 (up to 100).
 * At sea: no change.
 * Anywhere else it forages: supply −ceil(8 × terrain supply drain), so −8 on plains, −12 in the
@@ -348,8 +360,9 @@ refused against a house on good terms (relations 10 or better), during a truce, 
 last holding (a house is never wiped out). Relations drop to −100 and do not drift back while the
 war lasts; no envoys pass.
 
-**Battles.** Enemy armies standing in the same province fight. A marching army stops to fight, and
-neither side may march, split, merge into another or disband while engaged. Each day:
+**Battles.** Enemy armies that come close (16 map units) fight, marching or standing; two hosts
+marching at each other meet on the road. Neither side may march, split, merge into another or
+disband while engaged. Each day:
 
 * A side deals `men × attack`, raised by the unit's terrain and region gifts, its class counters
   against the enemy's mix (spears against horse, horse against archers) and its commander
@@ -358,13 +371,14 @@ neither side may march, split, merge into another or disband while engaged. Each
   ground) is tougher in forest (×1.2), hills (×1.25), marsh (×1.4) and mountains (×1.5).
 * Morale falls by `3 + 200 × share of men lost`.
 
-At morale 20 an army breaks: it loses 5% more and flees to a neighbouring province without enemies,
-overland if it can, by sea if the fleet can carry it. With nowhere to go it is destroyed. A
+At morale 20 an army breaks: it loses 5% more and runs to a castle with no enemy near, its own
+realm's before a neutral one, overland if it can, else by sea to a port of its realm. A running
+army takes no orders and fights nobody until it arrives. With nowhere to go it is destroyed. A
 commander may die with a broken (5%) or destroyed (25%) army; rulers cannot, until heirs can
 succeed them. A typical battle lasts about a week.
 
-**Sieges.** An army in an enemy province with no defending army besieges it. It must outnumber the
-garrison. With four times the garrison a castle or port takes 60 days, a city 90, a fortress 150;
+**Sieges** happen at the castle. An army standing at an enemy castle (14 map units) with no
+defending army there besieges it. It must outnumber the garrison. With four times the garrison a castle or port takes 60 days, a city 90, a fortress 150;
 more men (to three times that rate) and siege engines (to double) speed it. A relieving battle
 pauses the siege; marching away lifts it. The fall costs the besieger half the garrison's number.
 A besieged province raises no men and refills nothing. An occupied province pays its owner nothing;
@@ -384,7 +398,9 @@ Every peace brings a truce of two years.
 
 **Computer houses at war** raise the levies they can pay for a year, join their armies, march to
 threatened land or (as attacker) the goal, seek peace, and afterwards march home and disband. They
-send men home before falling into debt.
+send men home before falling into debt. They move by the same rules as players: they take an
+enemy gate castle that stands in the way, and sail only when there is no way overland or walking
+takes more than 45 days and twice the voyage.
 
 **Computer houses starting wars** (`GameConfig.War.AI`, monthly). A computer realm head declares
 on a player's house or a computer one alike, by the same command players use, when all of these
@@ -448,15 +464,17 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
 ## The map
 
 * 34 provinces across nine regions.
-* Connections are roads, rivers, sea lanes, mountain passes and wilderness.
-* What is drawn is what armies cross: a land route joins only land that touches, and every drawn
-  border has one unless it is marked as mountains (`MapData.barriers`, drawn heavily, named in the
+* Provinces are joined by roads, rivers, sea lanes, mountain passes and wilderness. Armies do not
+  follow these as lanes: roads and rivers make the faster ground.
+* What is drawn is what armies cross: every drawn land border is open unless it is marked as
+  mountains (`MapData.barriers`, drawn heavily, named in the
   province panel): the Mountains of the Moon around the Eyrie, and the Red Mountains between
   Bitterbridge and Kingsgrave.
-* Real chokepoints:
+* Real chokepoints, the gate castles:
   * Moat Cailin, the only land route north of the Neck
   * the Bloody Gate, the only land route into the Vale
   * Kingsgrave (Prince's Pass) and Yronwood (the Boneway), the only land routes into Dorne
+  * the Twins, the crossing between the Neck and the Riverlands
 * The Westerlands are no longer shut behind the Golden Tooth: they also border the Reach and, by
   the drawn map, Harrenhal.
 * The drawing (Data/World/MapData.luau, a single configuration file):
@@ -472,6 +490,8 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     (anchor) and landmarks (tower). House crests appear on army banners, not on the map.
 * The drawing is presentation only. Who holds a province is game state: the Freys and Boltons
   hold provinces inside the Tully and Stark regions, which the Realm map mode shows.
+* Small terrain marks (peaks, trees, reeds, dune strokes) are drawn faintly over the land. The
+  North is painted pale and Dorne sandy; army flags keep the house colours.
 * Map modes:
   * Houses (default): the realms, and their duchies zoomed in.
   * Realm: the colour of the house that holds each province today.
@@ -551,30 +571,24 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
     its preview.
   * **Chronicle:** the event log.
 * **Armies on the map:**
-  * Each army is a token in its house's map colour with a dark edge, a small crest and its troop
-    count in large figures. Tokens keep the same size on screen at every zoom, stand just above
-    the province's holding icon (so the icon stays visible), and stack when several armies stand
-    together. The selected army has a gold edge.
-  * Armies glide between provinces. The server sends only the current leg and the day it ends;
-    the client places the token by day, moving it smoothly between updates, and snaps it into
-    place when the clock is paused.
-  * Your own marching armies, and the selected army, show their route as a line of dots ending
-    in an arrowhead. The dots behind an army disappear as it advances.
-  * Hovering a token shows its name, men, commander and orders with the arrival estimate;
-    clicking selects it and opens the Military tab. Dragging the map by a token pans it without
-    selecting the army.
-* **Giving orders:** Move… puts the army in move mode: the next click on land (or a holding icon)
-  is its destination, and a click on another army's token sends it where that army stands. A
-  toast confirms the march and its length in days. A right-click, Esc (or anything else that
-  opens the Roblox menu), Cancel move, leaving the Military tab or hiding the panel ends move mode
-  without an order. Outside move mode, a right-click on land marches the selected army there, a
-  right-click on another army's token marches it to that army's province (never to the land drawn
-  under the raised banner; a right-click on its own token does nothing), and a left click on the
-  map selects the province (or clears the selection, on the sea) and deselects the army, so no
-  hidden selection keeps taking right-click orders. Loading a campaign deselects the army and
-  cancels move mode. Orders take the fastest route, by sea only when the fleet can carry the
-  whole army. An army waiting for free ships reads "Waiting for ships at …"; ordering it to the
-  port it waits in is refused (Stop cancels the voyage).
+  * Each army is a flag on a pole in its house's map colour with a small crest and its troop count
+    in large figures. The foot of the pole is where the army stands. Flags keep the same size on
+    screen at every zoom and stack when armies stand together. The selected army has a gold edge.
+  * The server sends where an army is and its trip; the client moves the flag along it smoothly
+    and snaps it into place when the clock is paused.
+  * Your own armies under way, and the selected army, show the road ahead: a solid red arrow where
+    marching, dashed blue where sailing. No lanes are drawn.
+  * Hovering a flag shows its name, men, commander and orders with the arrival estimate; clicking
+    selects it and opens the Military tab. Dragging the map by a flag pans it.
+* **Giving orders:**
+  * A right-click on land or a castle marches the selected army there at once. If there is no way
+    overland, the march bar opens instead.
+  * Move… then a click on the map (or a castle, or another army) opens the **march bar** along the
+    bottom: "X to Y", days on foot, the voyage's days (load + sail + land + march), its fare and
+    ships, and any gate castle in the way, with both routes previewed. **March**, **Go by sea** or
+    Cancel. Nothing is ordered until one is pressed, and an unavailable button says why.
+  * A right-click, Esc, Cancel move, leaving the Military tab or hiding the panel ends move mode.
+    A left click on the map outside move mode selects the province and lets go of the army.
 * **Disabled buttons always say why:**
   * insufficient gold
   * cooldown, and when it ends
@@ -583,6 +597,8 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
   * the limit of 12 armies
   * an army that cannot split (marching, or halves under 100 men), merge (marching) or stop (no
     orders)
+  * a march with no way overland or a gate in the way, and a voyage without ships or gold
+  * any new destination for a fleet at sea (it takes orders once ashore)
   * host-only actions
 * **Notifications:** toasts appear only for important events: rejections, envoys to your court,
   treasury crises, saves and loads, armies raised, levies called, arrivals, starving armies and

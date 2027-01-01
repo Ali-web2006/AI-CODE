@@ -423,9 +423,17 @@ function MovementRules.voyage(
 		end
 	end
 
+	-- A voyage must really go by sea: put aboard nearer the start than the goal, and land nearer the
+	-- goal. Without this, loading and unloading on one beach would count as one. No limit when there
+	-- is no way overland.
+	local half = home[start] / 2
+
 	local embark: { [number]: { land: number, cost: number, crossing: number } } = {}
 	local sources: { { cell: number, cost: number } } = {}
 	shores(out, function(land, sea, crossing)
+		if out[land] >= half then
+			return
+		end
 		local total = out[land] + loading(land) + crossing
 		if not embark[sea] or total < embark[sea].cost then
 			embark[sea] = { land = land, cost = total, crossing = crossing }
@@ -448,7 +456,7 @@ function MovementRules.voyage(
 	local bestTotal = math.huge
 	local bestLand, bestSea, bestCrossing = 0, 0, 0
 	shores(home, function(land, sea, crossing)
-		if water[sea] < math.huge then
+		if water[sea] < math.huge and home[land] < half then
 			local total = water[sea] + crossing + days(land) + home[land]
 			if total < bestTotal then
 				bestTotal, bestLand, bestSea, bestCrossing = total, land, sea, crossing

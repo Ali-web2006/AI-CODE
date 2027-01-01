@@ -97,6 +97,10 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 	local lastToday: number? = nil
 	-- Army id -> ArmyInfo.structuralKey of every army shown in the last render.
 	local renderedKeys: { [string]: string } = {}
+	-- What a redraw of an army depends on: its orders and make-up, and whether it has put to sea.
+	local function keyOf(army: View): string
+		return `{ArmyInfo.structuralKey(army)}|{ArmyInfo.status(army, ArmyInfo.today(store))}`
+	end
 	-- The selected army's morale and supply meters, updated in place on supply ticks.
 	local meters: { morale: Meter?, supply: Meter? } = {}
 	local render: () -> ()
@@ -199,7 +203,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 			return
 		end
 		for index, army in armies do
-			renderedKeys[army.id] = ArmyInfo.structuralKey(army)
+			renderedKeys[army.id] = keyOf(army)
 			local selected = army.id == selectedId
 			local row = UI.create("TextButton", {
 				Name = `ArmyRow_{army.id}`,
@@ -282,6 +286,8 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		engaged = engaged or status == "retreating"
 		if engaged then
 			UI.setEnabled(move, false, locked)
+		elseif status == "sailing" or status == "landing" then
+			UI.setEnabled(move, false, `The {name} is at sea; order it once it is ashore.`)
 		elseif ctx.isBusy(moveKey) then
 			UI.setEnabled(move, false, BUSY)
 		elseif pending then
@@ -439,7 +445,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 		local myHouseId = store:myHouseId()
 		local isMine = army.houseId == myHouseId
 		local owner = Content.houses[army.houseId]
-		renderedKeys[army.id] = ArmyInfo.structuralKey(army)
+		renderedKeys[army.id] = keyOf(army)
 		UI.sectionHeader(if isMine then "Selected army" else "Foreign army", order, content)
 		local detail = vertical(order + 1, content, 8)
 
@@ -641,7 +647,7 @@ function ArmyPanel.mount(parent: Frame, ctx: UIContext.Context): UIContext.Panel
 				for armyId in changes.armies do
 					local army = store:army(armyId)
 					if armyId == selectedId or army == nil or army.houseId == myHouseId then
-						if army ~= nil and renderedKeys[armyId] == ArmyInfo.structuralKey(army) then
+						if army ~= nil and renderedKeys[armyId] == keyOf(army) then
 							ticked = true -- only its morale or supply changed
 						else
 							relevant = true

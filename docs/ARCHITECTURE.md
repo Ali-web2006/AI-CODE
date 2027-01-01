@@ -19,7 +19,7 @@ src/
 │   │   ├── Bookmarks/                Scenarios: start date, rulers, ownership, relations, characters
 │   │   └── Content.luau              Single entry point: indexed, frozen content
 │   ├── Rules/                        Pure formulas (economy, diplomacy, traits, character facts,
-│   │                                 military pools and armies, movement routes, war, battles)
+│   │                                 military pools and armies, the map grid, movement, war, battles)
 │   ├── Net/Protocol.luau             Remote names, command names, result codes
 │   ├── Text/EventText.luau           Player-facing narrative text for events
 │   └── Util/                         CalendarDate, DeterministicRng, Signal, TableUtil
@@ -115,21 +115,28 @@ An `ArmyState` (`GameTypes`) is keyed `army_<serial>`; the serial comes from `ne
 state, so ids are deterministic and never reused within a campaign. Every campaign starts at
 `army_1` and a loaded save restores its own serial, so after a load an id can name a different
 army (even another house's) than it did before: clients must not carry an army id across a full
-snapshot. It holds its house, origin (which names it), commander, location, units
-(`unitId -> men`), morale, supply, flags and its movement:
+snapshot. It holds its house, origin (which names it), commander, units (`unitId -> men`), morale,
+supply, flags and its movement:
 
-* `route` is the list of remaining stops; `route[1]` is the next province.
-* `legStartDay` and `legEndDay` are `CalendarDate.toDayNumber` values of the current leg. Both set
-  means in transit from `locationId` to `route[1]`; both nil with a route means waiting in port
-  for free ships; both nil with an empty route means idle.
+* `x`, `y`: where it stands, in map units. `locationId` is the province under it and `cameFrom`
+  the one it came from (the way back out of a hostile gate).
+* `trip` (nil when idle): `{ points, days, kinds, depart, fare, ships }`. `points` is a flat list
+  of map points, `days[i]` the days after `depart` at which point `i` is reached, `kinds[i]` what
+  the segment from `i` is (`march`, `load`, `sail`, `unload`). `MovementRules.at` gives the
+  position on any day, so the client can draw it without further messages.
+* `fleeing` (running from a lost battle) and `landedDay` (weakened for a while after landing).
 
-Nothing changes while an army marches, so it is marked dirty only when a leg starts or ends, when
-it merges, or when supply, morale or men change (every `SupplyTickDays`). Its house is marked too
-when the house view can change (troops, upkeep, ships in use), but not for a supply tick that
-changes only supply or morale. Clients interpolate the position from the leg days and
-`clock.dayNumber`. Ships are derived, not stored: a house's fleet
-is the sum of `MilitaryRules.ships` over the provinces it holds, and ships in use are those
-carrying its armies on sea legs. Commanders are characters of the house, at most one army each.
+`Rules/MapGrid` builds the grid from `MapData` on first use (a fraction of a second) and holds the
+one shortest-path search. `Rules/MovementRules` plans marches and voyages from it; both are shared,
+so previews and the server agree. `Simulation/Movement` advances armies daily in this order:
+contacts (`War.meet`), borders crossed, hostile gates, arrivals. A battle is keyed by the province
+it began in and holds its point and the ids of its armies.
+
+An army is marked dirty when it enters a province, halts, changes activity, merges, or when
+supply, morale or men change (every `SupplyTickDays`). Its house is marked too when the house view
+can change (troops, upkeep, ships in use). Ships are derived, not stored: a house's fleet is the
+sum of `MilitaryRules.ships` over the provinces it holds, and ships in use are those named by its
+armies' trips. Commanders are characters of the house, at most one army each.
 
 ### Relations are symmetric
 
@@ -184,10 +191,12 @@ The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and th
 | `ImproveRelations` | `{ targetHouseId }` | leads a house |
 | `RaiseArmy` | `{ provinceId }` | leads the house that holds the province; enough levies; army limit |
 | `RaiseAllLevies` | `{ provinceId }` (the rally province) | leads the house that holds it; army limit |
-| `MoveArmy` | `{ armyId, provinceId }` | leads the army's house; a route exists (and enough ships for a voyage) |
+| `MoveArmy` | `{ armyId, provinceId }` (march to its castle) | leads the army's house; the army is free; a way overland exists |
+| `MarchTo` | `{ armyId, x, y }` | as `MoveArmy`, to a point on land |
+| `SailArmy` | `{ armyId, x, y }` | as `MoveArmy`; enough free ships and gold for the fare (not needed from an island); a voyage exists |
 | `StopArmy` | `{ armyId }` | leads the army's house; the army has orders |
 | `SplitArmy` | `{ armyId }` | leads the army's house; idle; each half at least 100 men; army limit |
-| `MergeArmies` | `{ armyId, intoArmyId }` | leads both armies' house; both idle in the same province |
+| `MergeArmies` | `{ armyId, intoArmyId }` | leads both armies' house; both idle and close together |
 | `DisbandArmy` | `{ armyId }` | leads the army's house |
 | `DeclareWar` | `{ provinceId }` (the war goal) | leads a realm head; not at war or under truce with the owner's realm, not on good terms, not the owner's last holding |
 | `OfferPeace` | `{ targetHouseId, terms }` (`white`, `demand`, `yield`) | leads a realm head at war with the target realm; `demand` needs war score 50 |
@@ -207,13 +216,14 @@ own sequence number. Armies are the one collection whose entities disappear (mer
 deserted): a delta lists them in `campaign.removedArmies` (sorted ids) and `ReplicaStore` deletes
 them. Views added for the military:
 
-* `campaign.armies[id]`: `{ id, houseId, originId, commanderId?, locationId, units, troops, morale,
-  supply, route, legStartDay?, legEndDay?, gather, starving, strength, upkeep, speed }`
+* `campaign.armies[id]`: `{ id, houseId, originId, commanderId?, locationId, x, y, cameFrom?,
+  trip?, fleeing, landedDay?, units, troops, morale, supply, gather, starving, strength, upkeep,
+  speed }`
 * province views add `levies, leviesMax, garrisonTroops, garrisonMax, ships` (`garrison` remains
   the gold upkeep of the garrison)
 * house views add `budget.armyUpkeep` and `military = { raised, levies, leviesMax, garrisons,
   garrisonsMax, total, ships, shipsInUse, armies }`
-* the clock view adds `dayNumber`, the time base of `legStartDay`/`legEndDay`
+* the clock view adds `dayNumber`, the time base of `trip.depart`
 
 A gap, or a `resync` marker (sent after a load), makes the client fetch a full snapshot. Flushes
 are batched every `ReplicationInterval` (0.1 s) and forced right after each player request.
@@ -230,6 +240,7 @@ Implemented in `CampaignHost.handleRequest`, `PayloadSchema`, `RateLimiter` and 
   * unknown or non-string keys
   * more than 8 keys
   * ids over 48 characters or outside `[A-Za-z0-9_]`
+  * map coordinates that are not finite numbers from 0 to 2,000
   * NaN or fractional speeds
 * The acting house always comes from the server-side session, never from the payload.
 * Ownership, cost, limits and cooldowns are validated at execution time, against current state.
@@ -247,10 +258,10 @@ Phase 1 persists one campaign slot per host player (`host_<userId>`):
 * In development (Studio), saves go to the DataStore `IronThrone_DEV_Campaigns_v1`.
 * In production, they go to `IronThrone_Campaigns_v1`.
 
-Save record (schema version 4, `CampaignSerializer`):
+Save record (schema version 5, `CampaignSerializer`):
 
 ```
-{ format = "IronThroneCampaign", schemaVersion = 4, savedAt, revision, writerSessionId,
+{ format = "IronThroneCampaign", schemaVersion = 5, savedAt, revision, writerSessionId,
   summary = { campaignId, bookmarkId, date, hostHouseId },
   campaign = { campaignId, bookmarkId, seed, rngState, nextArmySerial,
                clock = { date, speed, lastProcessedMonthIndex },
@@ -260,11 +271,13 @@ Save record (schema version 4, `CampaignSerializer`):
                                       garrisonTroops } },
                characters = { [id] = { full character record } },
                relations = { [key] = { score, baseline, cooldowns } },
-               armies = { [id] = { houseId, originId, commanderId?, locationId, units, morale,
-                                   supply, route, legStartDay?, legEndDay?, gather, starving } },
+               armies = { [id] = { houseId, originId, commanderId?, locationId, x, y, cameFrom?,
+                                   trip?, fleeing, landedDay?, units, morale, supply, gather,
+                                   starving } },
                wars = { [pairKey] = { attacker, defender, goalProvinceId, startDay, battleScore, offers } },
                truces = { [pairKey] = last day }, sieges = { [provinceId] = { realmId, progress } },
-               battles = { [provinceId] = { attacker, defender, startDay, attackerLost, defenderLost } } } }
+               battles = { [provinceId] = { attacker, defender, startDay, attackerLost, defenderLost,
+                                            x, y, armies } } } }
 ```
 
 * **Explicit fields:** every field is written and read explicitly, and type-checked on load.
@@ -277,6 +290,9 @@ Save record (schema version 4, `CampaignSerializer`):
   schema 2 on the pools are required. `armyUpkeepAccrued` was added to schema 2 later: a save
   without it loads with 0. `MIGRATIONS[2]` cuts a saved march short before any of the six march
   routes removed with milestone 3. `MIGRATIONS[3]` adds empty wars, truces, battles and sieges.
+  `MIGRATIONS[4]` puts every army at its province's castle (half-way legs count as arrived),
+  remembers where it was going and marches it there again after the load; one that cannot is
+  left idle, with a warning. Builds from before schema 5 cannot read these saves.
 * **Content drift:**
   * Entities added to content after a save are initialised from the bookmark, with a warning.
   * Entities that no longer exist make the load fail.
@@ -415,21 +431,20 @@ field by field).
     the same lore palette as the atlas (also for the special features). The mode buttons are
     named `Mode_<id>`, because "Military" is also a navigation tab.
   * Armies: `UI/ArmyLayer`, mounted by `MapController` through a small surface interface (layer
-    factory, scale positions, drag start, army command, hover, selection callback), draws a token
-    per army and the dotted routes on two canvas layers above the labels. Tokens are positioned
-    from the replicated leg (`legStartDay`/`legEndDay`) and `clockView.dayNumber`: on each clock
-    update they tween linearly to their point a few days ahead, and snap when paused or after a
-    full snapshot. Each token remembers its house; a full snapshot or a session change (a load,
-    or a return from the lobby, whose snapshots never reach the map) rebuilds tokens whose id now
-    belongs to another house and removes those of armies that no longer exist. Routes are redrawn
-    in place when the zoom bucket changes, reusing their dot frames. A right-click on land reports
-    the province through `onCommand`, a right-click on a token reports that army through
-    `onCommandArmy` (its province is the target, never the land under the raised banner);
-    UIController keeps the selected army and the pending move order and turns clicks into
-    `MoveArmy`. Move mode ends when the Military tab is left or the panel hidden, and a full
+    factory, scale positions, drag start, army command, hover, selection callback), draws a flag
+    per army, the road ahead and the preview of an order, on canvas layers above the labels. Flags
+    are placed from the replicated trip (`MovementRules.at`) and `clockView.dayNumber`: on each
+    clock update they tween to their point a few days ahead, and snap when paused or after a full
+    snapshot. Each flag remembers its house; a full snapshot or a session change rebuilds flags
+    whose id now belongs to another house and removes those of armies that no longer exist. Routes
+    are Path2D lines, redrawn when the day, the trip or the zoom bucket changes.
+  * `UI/MarchBar` plans the march and the voyage with `MovementRules`, shows and previews them and
+    sends `MoveArmy`, `MarchTo` or `SailArmy`. A right-click reports the province and point through
+    `onCommand`. Move mode ends when the Military tab is left or the panel hidden, and a full
     snapshot clears the selection and the pending order. A press that travelled a few pixels is a
-    drag, so releasing it over a token or a holding icon (which moved with the map) is not taken as
-    a click on it.
+    drag, so releasing it over a flag or a holding icon is not taken as a click on it.
+  * `UI/TerrainMarks` returns the terrain marks' triangles; `MapController` draws them once into
+    the land tiles, so they cost nothing per frame.
   * Panels redraw only for changes they show: a supply tick (morale and supply only, every few
     days) moves the Military tab's meters in place (`ArmyInfo.structuralKey` tells it apart), so
     a button under the pointer is not destroyed between press and release.

@@ -562,7 +562,10 @@ function UIController.start()
 			gates = MovementRules.hostileGates(campaign.provinces, campaign.wars or {}, WarRules.realmOf(army.houseId)),
 			cameFrom = army.cameFrom,
 		}
-		if not MovementRules.march(from.X, from.Y, x, y, army.units, world, GameConfig.Military) then
+		-- A fleet at sea has no road: send the order, and the server says why it cannot be taken.
+		local activity = MovementRules.activity(army, ArmyInfo.today(store) or 0)
+		local afloat = activity == "sail" or activity == "unload"
+		if not afloat and not MovementRules.march(from.X, from.Y, x, y, army.units, world, GameConfig.Military) then
 			marchBar.show(armyId, x, y)
 			return
 		end
@@ -693,9 +696,10 @@ function UIController.start()
 		if pendingMoveArmyId and not store:army(pendingMoveArmyId) then
 			pendingMoveArmyId = nil
 		end
-		-- A choice of destination cannot outlive its army, or a change in who is at war.
+		-- A choice of destination cannot outlive its army, or the army being caught in a battle.
 		local sending = marchBar.armyId()
-		if sending and (changes.full or changes.war and next(store.campaign.battles or {}) ~= nil or not store:army(sending)) then
+		if sending and (changes.full or not store:army(sending) or WarRules.inBattle(store.campaign.battles or {}, sending)) then
+			cancelMoveOrder(false)
 			marchBar.hide()
 		end
 		-- Each view updates in isolation: an error in one must not stop the others refreshing.

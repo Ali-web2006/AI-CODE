@@ -256,6 +256,21 @@ return function(t)
 		end
 	end)
 
+	t.test("going by sea really goes by sea, even when walking is quicker", function()
+		local function voyage(from: string, to: string): any
+			local ax, ay = castle(from)
+			local bx, by = castle(to)
+			return MovementRules.voyage(ax, ay, bx, by, UNITS, {}, military)
+		end
+		-- West coast to east coast: the fleet has to round Dorne.
+		local long = voyage("lannisport", "kings_landing")
+		expect.truthy(long ~= nil and long.parts.sail > 30, `sailed {long and long.parts.sail} days`)
+		for _, pair in { { "winterfell", "riverrun" }, { "oldtown", "highgarden" }, { "winterfell", "moat_cailin" }, { "gulltown", "duskendale" } } do
+			local plan = voyage(pair[1], pair[2])
+			expect.truthy(plan == nil or plan.parts.sail >= 1, `{pair[1]} to {pair[2]}: {plan and plan.parts.sail} days at sea`)
+		end
+	end)
+
 	t.test("landing away from a port is slow, and a port held by an enemy is no port", function()
 		local beach = voyage("pyke", "wolfswood")
 		expect.equal(beach.parts.load, 5, "Pyke is an island castle")

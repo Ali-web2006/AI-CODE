@@ -138,7 +138,11 @@ largest campaign change so far; split it into war state, contact, resolver, occu
 
 **Done (1 January 2027).** Rules in [GAME_DESIGN.md](GAME_DESIGN.md#war-sharedruleswarrulesluau-and-battlerulesluau-constants-in-gameconfigwar). Computer houses fight the wars declared
 on them; starting them came with M5's first part. Saves moved to schema 4. Still owed: ruler death and succession
-(M6), walls and starvation in sieges, and fights between armies that pass on the road.
+(M6), walls and starvation in sieges.
+
+**Free movement (director's request, 1 January 2027).** Lanes replaced: armies march anywhere on
+land, meet and fight on the road, gate castles block, and sea voyages are a separate order
+(docs/superpowers/plans/2027-01-01-free-movement.md). Studio check pending.
 
 ## M5 Living-world AI
 
