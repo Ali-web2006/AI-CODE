@@ -6,6 +6,7 @@
 	  Command    RemoteFunction  client -> server  (commandName: string, payload: table?) -> Result
 	  Sync       RemoteFunction  client -> server  () -> full snapshot for that player
 	  StateDelta RemoteEvent     server -> client  (delta) sequenced incremental update
+	  Avatar     RemoteEvent     client -> server  (characterId) asks for that character's avatar
 
 	The server never invokes a client (no RemoteFunction:InvokeClient), so a misbehaving client
 	cannot stall server threads.
@@ -22,6 +23,7 @@ Protocol.Remotes = table.freeze({
 	Command = "Command",
 	Sync = "Sync",
 	StateDelta = "StateDelta",
+	Avatar = "Avatar",
 })
 
 Protocol.Commands = table.freeze({

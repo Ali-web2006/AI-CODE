@@ -20,7 +20,8 @@ export type RemoteService = {
 
 local RemoteService = {}
 
-function RemoteService.start(host: CampaignHost.CampaignHost): RemoteService
+-- `onAvatarRequest` receives whatever a client sent; it does its own checking.
+function RemoteService.start(host: CampaignHost.CampaignHost, onAvatarRequest: (characterId: any) -> ()): RemoteService
 	local existing = ReplicatedStorage:FindFirstChild(Protocol.RemoteFolderName)
 	if existing then
 		existing:Destroy()
@@ -40,6 +41,13 @@ function RemoteService.start(host: CampaignHost.CampaignHost): RemoteService
 	local deltaRemote = Instance.new("RemoteEvent")
 	deltaRemote.Name = Protocol.Remotes.StateDelta
 	deltaRemote.Parent = folder
+
+	local avatarRemote = Instance.new("RemoteEvent")
+	avatarRemote.Name = Protocol.Remotes.Avatar
+	avatarRemote.Parent = folder
+	avatarRemote.OnServerEvent:Connect(function(_player: Player, characterId: any)
+		onAvatarRequest(characterId)
+	end)
 
 	commandRemote.OnServerInvoke = function(player: Player, commandName: any, payload: any)
 		return host:handleRequest(player.UserId, commandName, payload)

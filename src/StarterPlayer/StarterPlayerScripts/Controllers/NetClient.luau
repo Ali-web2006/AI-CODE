@@ -23,12 +23,14 @@ local NetClient = {}
 local commandRemote: RemoteFunction
 local syncRemote: RemoteFunction
 local deltaRemote: RemoteEvent
+local avatarRemote: RemoteEvent
 
 function NetClient.connect()
 	local folder = ReplicatedStorage:WaitForChild(Protocol.RemoteFolderName)
 	commandRemote = folder:WaitForChild(Protocol.Remotes.Command) :: RemoteFunction
 	syncRemote = folder:WaitForChild(Protocol.Remotes.Sync) :: RemoteFunction
 	deltaRemote = folder:WaitForChild(Protocol.Remotes.StateDelta) :: RemoteEvent
+	avatarRemote = folder:WaitForChild(Protocol.Remotes.Avatar) :: RemoteEvent
 end
 
 function NetClient.request(commandName: string, payload: { [string]: any }?): Result
@@ -53,6 +55,11 @@ function NetClient.sync(): { [string]: any }?
 		return result
 	end
 	return nil
+end
+
+-- Asks the server to build a character's avatar, if it has not yet.
+function NetClient.requestAvatar(characterId: string)
+	avatarRemote:FireServer(characterId)
 end
 
 function NetClient.onDelta(handler: (payload: { [string]: any }) -> ()): RBXScriptConnection

@@ -144,6 +144,9 @@ function methods.PivotTo(self, target)
 	end
 end
 local accessories = setmetatable({}, { __mode = "k" })
+local function accessoriesOf(description)
+	return accessories[description] or {}
+end
 function methods.SetAccessories(self, list, includeRigid)
 	assert(reals[self].ClassName == "HumanoidDescription" and includeRigid, "SetAccessories")
 	for _, entry in list do
@@ -222,6 +225,11 @@ end
 function methods.GetMaxControlPoints(_self)
 	return 64 -- small, so the test also exercises splitting long outlines
 end
+function methods.FireServer(self, ...)
+	local route = remoteRouter[reals[self].Name]
+	assert(route, `no server route for remote {reals[self].Name}`)
+	route(...)
+end
 function methods.InvokeServer(self, ...)
 	local route = remoteRouter[reals[self].Name]
 	assert(route, `no server route for remote {reals[self].Name}`)
@@ -256,6 +264,10 @@ Proxy.__newindex = function(self, key, value)
 	if set and set[`prop:{key}`] then
 		set[`prop:{key}`]:Fire()
 	end
+	local parentSignals = key == "Parent" and value and signals[value]
+	if parentSignals and parentSignals.ChildAdded then
+		parentSignals.ChildAdded:Fire(self)
+	end
 end
 Proxy.__tostring = function(self)
 	return reals[self].Name
@@ -284,6 +296,7 @@ local ShimInstance = {
 -- Fake engine services -------------------------------------------------------------------------
 
 local describedAvatars = {}
+local brokenAssets = {}
 local playerGui = wrap(roblox.Instance.new("Folder"))
 playerGui.Name = "PlayerGui"
 local camera = { ViewportSize = VIEWPORT }
@@ -306,7 +319,25 @@ local services = {
 		CreateHumanoidModelFromDescriptionAsync = function(_, description, rigType)
 			assert(rigType == roblox.Enum.HumanoidRigType.R15, "avatars are R15")
 			table.insert(describedAvatars, description)
+			-- brokenAssets[id] is "error" (the call fails) or "missing" (the item is left off).
+			local worn = {}
+			for _, entry in accessoriesOf(description) do
+				local broken = brokenAssets[entry.AssetId]
+				assert(broken ~= "error", `asset {entry.AssetId} failed to load`)
+				if not broken then
+					table.insert(worn, entry)
+				end
+			end
+			for _, part in { "Head", "Torso" } do
+				assert(not brokenAssets[description[part]], `{part} failed to load`)
+			end
 			local rig = roblox.Instance.new("Model")
+			for _, entry in worn do
+				local accessory = roblox.Instance.new("Accessory")
+				accessory.Name = tostring(entry.AssetId)
+				accessory.AccessoryType = entry.AccessoryType
+				accessory.Parent = rig
+			end
 			for _, spec in { { "HumanoidRootPart", 3 }, { "Head", 4.5 } } do
 				local part = roblox.Instance.new("Part")
 				part.Name = spec[1]
@@ -495,13 +526,42 @@ end
 -- Remotes as the server would create them.
 local net = roblox.Instance.new("Folder")
 net.Name = Protocol.RemoteFolderName
-for _, spec in { { "RemoteFunction", Protocol.Remotes.Command }, { "RemoteFunction", Protocol.Remotes.Sync }, { "RemoteEvent", Protocol.Remotes.StateDelta } } do
+for _, spec in { { "RemoteFunction", Protocol.Remotes.Command }, { "RemoteFunction", Protocol.Remotes.Sync }, { "RemoteEvent", Protocol.Remotes.StateDelta }, { "RemoteEvent", Protocol.Remotes.Avatar } } do
 	local remote = roblox.Instance.new(spec[1])
 	remote.Name = spec[2]
 	remote.Parent = net
 end
 net.Parent = place:GetService("ReplicatedStorage")
-requirePath("ServerScriptService.Services.AvatarService").start() -- as Bootstrap does
+local AvatarService = requirePath("ServerScriptService.Services.AvatarService")
+AvatarService.retryDelay, AvatarService.cooldown = 0, 0
+remoteRouter[Protocol.Remotes.Avatar] = AvatarService.request -- as RemoteService does
+-- Three catalogue items that will not load: Tywin's coat, Mace's doublet and Balon's head.
+brokenAssets[102721857122156] = "error"
+brokenAssets[109973384282379] = "missing"
+brokenAssets[17343379770] = "error"
+-- Eyebrows that never show as an accessory, and a Roblox hair that no outfit can load.
+brokenAssets[10725837187] = "missing"
+brokenAssets[6993758617] = "missing"
+AvatarService.start() -- as Bootstrap does
+-- Lets the server's builds run to their end (each retry gives up a frame).
+local function letBuildsFinish()
+	for _ = 1, 20 do
+		task.wait()
+	end
+end
+letBuildsFinish()
+local avatarsAtStart = {}
+for _, child in place:GetService("ReplicatedStorage"):FindFirstChild("CharacterAvatars"):GetChildren() do
+	avatarsAtStart[child.Name] = true
+end
+-- The failed builds say so; anything else would be a real error.
+local avatarWarnings = 0
+for i = #handlerErrors, 1, -1 do
+	if string.find(handlerErrors[i], "[IronThrone][Avatars]", 1, true) then
+		avatarWarnings += 1
+		table.remove(handlerErrors, i)
+	end
+end
 
 local function networkCopy(value)
 	return serde.decode("json", serde.encode("json", value))
@@ -2164,43 +2224,89 @@ local function landCoverChecks()
 end
 landCoverChecks()
 
--- The three real avatars --------------------------------------------------------------------------
+-- The real avatars --------------------------------------------------------------------------------
 local function avatarChecks()
 	local CharacterAvatars = requirePath("ReplicatedStorage.Shared.Data.Characters.CharacterAvatars")
 	local CharacterFigure = requirePath("StarterPlayer.StarterPlayerScripts.UI.CharacterFigure")
 	local now = store.campaign.clock.date
 	local folder = wrap(place:GetService("ReplicatedStorage")):FindFirstChild("CharacterAvatars")
-	local built = 0
-	for characterId in CharacterAvatars.Characters do
-		built += if folder:FindFirstChild(characterId) then 1 else 0
+	local rulers = 0
+	for _, house in Content0.getBookmark(store.campaign.bookmarkId or "long_summer_297").houses do
+		rulers += if avatarsAtStart[house.rulerId] then 1 else 0
 	end
-	check(built == 3 and #describedAvatars == 3, `the server builds the three R15 avatars ({built})`)
-	local matching = 0
-	for _, avatar in CharacterAvatars.Characters do
-		for _, description in describedAvatars do
-			local worn = accessories[description]
-			if worn and math.abs(description.HeightScale - avatar.scales.height) < 1e-4 then
-				local ids, wanted = {}, {}
-				for _, entry in worn do
-					table.insert(ids, entry.AssetId)
-				end
-				for _, item in avatar.items do
-					if not CharacterAvatars.BodyParts[item.kind] then
-						table.insert(wanted, item.id)
-					end
-				end
-				table.sort(ids)
-				table.sort(wanted)
-				if table.concat(ids, ",") == table.concat(wanted, ",") then
-					matching += 1
-					break
-				end
+	check(rulers == 10 and not avatarsAtStart.cersei_lannister, `the server builds the ten rulers at the start, and no one else ({rulers})`)
+
+	-- What the description behind a built model wore.
+	local function dressedIn(characterId: string)
+		local model = folder:FindFirstChild(characterId)
+		local ids = {}
+		for _, child in model:GetChildren() do
+			if child:IsA("Accessory") then
+				table.insert(ids, tonumber(child.Name))
 			end
 		end
+		table.sort(ids)
+		return table.concat(ids, ",")
 	end
-	check(matching == 3, "each wearing exactly the listed items at the listed height")
+	local function listed(items): string
+		local ids = {}
+		for _, item in items do
+			if not CharacterAvatars.BodyParts[item.kind] and not brokenAssets[item.id] then
+				table.insert(ids, item.id)
+			end
+		end
+		table.sort(ids)
+		return table.concat(ids, ",")
+	end
+	local asDesigned = 0
+	for _, characterId in { "eddard_stark", "robert_baratheon", "doran_martell", "jon_arryn", "hoster_tully", "walder_frey" } do
+		asDesigned += if dressedIn(characterId) == listed(CharacterAvatars.Characters[characterId].items) then 1 else 0
+	end
+	check(asDesigned == 6, `each wears exactly the listed items, brows or no brows ({asDesigned} of 6)`)
+	check(avatarWarnings > 0 and dressedIn("tywin_lannister") == listed(CharacterAvatars.wardrobes("tywin_lannister")[2]),
+		"a lord whose coat fails to load is built in plain Roblox clothes")
+	check(dressedIn("mace_tyrell") == listed(CharacterAvatars.wardrobes("mace_tyrell")[2]),
+		"so is one whose coat is silently left off")
+	check(dressedIn("balon_greyjoy") == listed(CharacterAvatars.wardrobes("balon_greyjoy")[3]),
+		"and one whose face fails gets Roblox's own")
+	check(dressedIn("roose_bolton") == listed(CharacterAvatars.wardrobes("roose_bolton")[3]),
+		"one short of a piece that no outfit can load is shown without it")
 
-	-- One that the server has not built yet.
+	-- Cersei is built when first opened; while nothing of hers loads, the crest stands in.
+	local builds = #describedAvatars
+	brokenAssets[86499666] = "error" -- the woman's torso, in every outfit
+	local none = CharacterFigure.view(store:character("cersei_lannister"), now, {})
+	letBuildsFinish()
+	check(#describedAvatars > builds and folder:FindFirstChild("cersei_lannister") == nil and none:FindFirstChild("Sigil_lannister") ~= nil,
+		"opening someone else asks the server to build them; if even Roblox's own will not load, the crest stays")
+	brokenAssets[86499666] = nil
+	for i = #handlerErrors, 1, -1 do
+		if string.find(handlerErrors[i], "[IronThrone][Avatars]", 1, true) then
+			table.remove(handlerErrors, i)
+		end
+	end
+	brokenAssets[85123839746505] = "missing" -- her gown, while her brows load
+	brokenAssets[10725634831] = nil
+	local first = CharacterFigure.view(store:character("cersei_lannister"), now, {})
+	letBuildsFinish()
+	check(folder:FindFirstChild("cersei_lannister") ~= nil and first:FindFirstChild("cersei_lannister", true) ~= nil and first:FindFirstChild("Sigil_lannister") == nil,
+		"and a later visit builds and shows them")
+	check(dressedIn("cersei_lannister") == table.concat({ listed(CharacterAvatars.wardrobes("cersei_lannister")[2]) }, ""),
+		"in plain clothes when the gown is left off, brows notwithstanding")
+	brokenAssets[85123839746505] = nil
+	for i = #handlerErrors, 1, -1 do
+		if string.find(handlerErrors[i], "[IronThrone][Avatars]", 1, true) then
+			table.remove(handlerErrors, i)
+		end
+	end
+	builds = #describedAvatars
+	for _, asked in { "cersei_lannister", "eddard_stark", "jon_snow", "nobody", 42, true } do
+		AvatarService.request(asked)
+	end
+	AvatarService.request(nil)
+	check(#describedAvatars == builds, "a request for someone built, or not an avatar, or nonsense builds nothing")
+
+	-- One that has not arrived yet.
 	local eddard = folder:FindFirstChild("eddard_stark")
 	eddard.Parent = nil
 	local early = CharacterFigure.view(store:character("eddard_stark"), now, {})
@@ -2208,7 +2314,6 @@ local function avatarChecks()
 	check(early.Name == "Figure_eddard_stark" and early:FindFirstChild("Sigil_stark") ~= nil and scene ~= nil,
 		"while an avatar is on its way the house crest is shown")
 	eddard.Parent = folder
-	folder.ChildAdded:Fire(eddard)
 	local avatarModel = scene:FindFirstChildOfClass("WorldModel"):FindFirstChild("eddard_stark")
 	check(avatarModel ~= nil and early:FindFirstChild("Sigil_stark") == nil, "and when it arrives it takes the crest's place")
 	if avatarModel then
@@ -2220,11 +2325,17 @@ local function avatarChecks()
 		local animator = avatarModel:FindFirstChildOfClass("Humanoid"):FindFirstChildOfClass("Animator")
 		check(animator ~= nil and playing[animator] == CharacterAvatars.IdleAnimation, "looping the natural standing animation")
 	end
-	local late = CharacterFigure.view(store:character("cersei_lannister"), now, {})
-	check(late:FindFirstChild("Sigil_lannister") == nil and late:FindFirstChild("cersei_lannister", true) ~= nil,
-		"an avatar already built is shown at once")
-	local block = CharacterFigure.view(store:character("tywin_lannister"), now, {})
+	local block = CharacterFigure.view(store:character("kevan_lannister"), now, {})
 	check(block:FindFirstChild("Torso", true) ~= nil and block:FindFirstChild("Sigil_lannister") == nil, "everyone else keeps the block figure")
+
+	-- The camera leaves room under the boots and over the tallest head.
+	local camera = block:FindFirstChild("Scene", true):FindFirstChildOfClass("Camera")
+	local position, look = camera.CFrame.Position, camera.CFrame.LookVector
+	local pitch = math.atan2(look.Y, math.sqrt(look.X ^ 2 + look.Z ^ 2))
+	local half = math.rad(camera.FieldOfView / 2)
+	local bottom = position.Y + math.tan(pitch - half) * math.abs(position.Z)
+	local top = position.Y + math.tan(pitch + half) * math.abs(position.Z)
+	check(bottom <= -1 and top >= 6.2, `the boots are clear of the picture's edge (it shows {string.format("%.2f", bottom)} to {string.format("%.2f", top)} studs)`)
 end
 avatarChecks()
 

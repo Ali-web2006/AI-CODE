@@ -170,6 +170,7 @@ Remotes are created by `RemoteService` in `ReplicatedStorage.IronThroneNet`:
 | `Command` | RemoteFunction | client → server | `(commandName, payload?)` → `{ ok, code, message, data? }` |
 | `Sync` | RemoteFunction | client → server | `()` → `{ seq, campaign, session }` or nil if rate limited |
 | `StateDelta` | RemoteEvent | server → client | `{ seq, campaign?, events?, session?, resync? }` |
+| `Avatar` | RemoteEvent | client → server | `(characterId)`: build that avatar; ignored unless listed and not yet built |
 
 The server never calls `InvokeClient`. Commands (see `Protocol.Commands`) and their payload schemas:
 
@@ -436,8 +437,11 @@ field by field).
   opening screen's scenery). All presentation: nothing here is replicated state.
 * Avatars: the characters listed in `Data/Characters/CharacterAvatars` are real R15 models. The
   server (`Services/AvatarService`) builds them once from HumanoidDescriptions into the
-  `ReplicatedStorage.CharacterAvatars` folder; `UI/CharacterFigure` copies them into a ViewportFrame
-  with a WorldModel (needed for joints and animation) and shows the house crest until they arrive.
+  `ReplicatedStorage.CharacterAvatars` folder: the rulers at start, anyone else when a client first
+  asks (remote `Avatar`, a character id; the service ignores anything that is not a listed avatar or
+  is already built). If an item fails or is left off, the character is built in plain Roblox
+  clothes. `UI/CharacterFigure` copies the model into a ViewportFrame with a WorldModel (needed for
+  joints and animation) and shows the house crest until it arrives.
 * `tools/mapgen/generate_map.py` regenerates the outline block of `MapData` from the reference
   map; `tools/mapgen/build_sigils.py` regenerates `SigilArt` from `tools/mapgen/sigils/*.py`.
 

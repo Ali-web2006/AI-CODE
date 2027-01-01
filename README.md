@@ -45,8 +45,8 @@ battles and sieges. See [docs/PHASES.md](docs/PHASES.md). The manual Studio play
   it. New game (host only) restarts at 1 January 297 AC, asks first if others are in, and leaves
   the saved campaign alone.
 * **Characters:** all 52 have a page with a 3D figure, skills, traits and family, opened from the
-  home screen, the Realm tab and an army's commander. Eddard, Cersei and Robert are real Roblox
-  R15 avatars, as a trial; the others are block figures.
+  home screen, the Realm tab and an army's commander. The ten rulers and Cersei are real Roblox
+  R15 avatars; the other family members are still block figures.
 * **Interface:** a parchment-and-charcoal UI with the world map below, six map modes, tooltips
   that explain every number, and a chronicle. It is responsive, with a compact layout and touch
   support.
@@ -166,6 +166,6 @@ House names, places and characters reference George R. R. Martin's *A Song of Ic
 The world map's outlines were traced with `tools/mapgen` from a reference political map supplied
 for this project; the image itself is not part of the repository. House crests are original flat
 vector drawings, the map's land colours are hand-chosen, and the block figures and opening
-scenery are built from plain parts in code; only Roblox's built-in fonts are used. The three
-avatars wear Roblox catalogue items. No artwork, audio or models from the books or the television
+scenery are built from plain parts in code; only Roblox's built-in fonts are used. The avatars
+wear Roblox catalogue items. No artwork, audio or models from the books or the television
 series are included. [ASSETS.md](ASSETS.md) lists where every map asset comes from.

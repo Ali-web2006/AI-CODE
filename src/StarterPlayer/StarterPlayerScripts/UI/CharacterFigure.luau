@@ -21,10 +21,10 @@ local UI = require(script.Parent.UIComponents)
 
 local CharacterFigure = {}
 
--- Camera: looks at an adult head to foot; children stand smaller in the same frame.
+-- Camera: looks at an adult head to foot, with room under the boots; children stand smaller.
 local FIELD_OF_VIEW = 30
-CharacterFigure.CameraPosition = Vector3.new(0, 3.3, -12)
-CharacterFigure.CameraTarget = Vector3.new(0, 2.75, 0)
+CharacterFigure.CameraPosition = Vector3.new(0, 3.3, -14)
+CharacterFigure.CameraTarget = Vector3.new(0, 2.7, 0)
 
 local HAIR: { [string]: Color3 } = {
 	black = Color3.fromRGB(27, 23, 22),
@@ -182,6 +182,9 @@ function CharacterFigure.stage(viewport: ViewportFrame, position: Vector3, targe
 	viewport.CurrentCamera = camera
 end
 
+-- Asks for an avatar nobody has built yet; UIController wires it to the server.
+CharacterFigure.requestAvatar = function(_characterId: string) end
+
 -- Runs `use` with a copy of the character's avatar, now or when the server has built it.
 local function whenBuilt(characterId: string, use: (Model) -> ())
 	local folder = ReplicatedStorage:WaitForChild("CharacterAvatars")
@@ -199,6 +202,7 @@ local function whenBuilt(characterId: string, use: (Model) -> ())
 			use(child:Clone() :: Model)
 		end
 	end)
+	CharacterFigure.requestAvatar(characterId) -- after listening, so the answer is not missed
 end
 
 -- Stands an avatar on the origin, facing -Z, and lets it breathe.

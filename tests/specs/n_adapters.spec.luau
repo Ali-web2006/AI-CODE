@@ -94,6 +94,11 @@ return function(t)
 					function object.FireClient(_, player, payload)
 						table.insert(fired, { player.UserId, payload })
 					end
+					object.OnServerEvent = {
+						Connect = function(_, handler)
+							object.handler = handler
+						end,
+					}
 					table.insert(created, object)
 					return object
 				end,
@@ -109,7 +114,10 @@ return function(t)
 				return userId
 			end,
 		}
-		local remotes = loadService("RemoteService", engine).start(host)
+		local asked = {}
+		local remotes = loadService("RemoteService", engine).start(host, function(characterId)
+			table.insert(asked, characterId)
+		end)
 		local byName = {}
 		for _, object in created do
 			byName[object.Name] = object
@@ -117,6 +125,8 @@ return function(t)
 		expect.equal(byName.Command.OnServerInvoke({ UserId = 7 }, "DevelopProvince", { provinceId = "pyke" }), "handled")
 		expect.deepEqual(calls, { { 7, "DevelopProvince", { provinceId = "pyke" } } })
 		expect.equal(byName.Sync.OnServerInvoke({ UserId = 9 }), 9)
+		byName.Avatar.handler({ UserId = 7 }, "jon_arryn")
+		expect.deepEqual(asked, { "jon_arryn" })
 		remotes.send({ { userId = 4, payload = { seq = 1 } } })
 		expect.deepEqual(fired, { { 4, { seq = 1 } } })
 	end)

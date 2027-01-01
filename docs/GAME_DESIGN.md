@@ -372,9 +372,9 @@ Balance over a 30-year all-AI run (`tests/balance_report.luau`):
   * Martial decides who leads the house's armies and improves their strength rating.
   * Traits modify taxes, court costs, envoys and AI personality.
 * Births, deaths, marriages and succession arrive in Phase 6.
-* Every character has a page and a 3D figure. Eddard, Cersei and Robert are Roblox R15 avatars
-  (a trial, to be judged before the rest are redone); the others are plain Roblox parts set by age,
-  sex, build, hair and beard, dressed in house colours. Our own designs, not any show's.
+* Every character has a page and a 3D figure. The ten rulers and Cersei are Roblox R15 avatars
+  dressed in house colours; the other family members are still plain Roblox parts set by age, sex,
+  build, hair and beard, until the second batch. Our own designs, not any show's.
 * Each house shows a starting difficulty from its income: Easy (Tyrell, Lannister, Baratheon),
   Medium (Stark, Arryn, Tully, Martell), Hard (Frey, Greyjoy, Bolton).
 

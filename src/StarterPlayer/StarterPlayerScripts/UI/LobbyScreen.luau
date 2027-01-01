@@ -284,7 +284,7 @@ function LobbyScreen.mount(parent: Frame, ctx: UIContext.Context, hooks: Hooks):
 		clear(scene)
 		local regionId = if house then house.regionId else "crownlands"
 		skyGradient.Color = Landscape.sky(regionId)
-		CharacterFigure.stage(scene, Vector3.new(0, 3.0, -13), Vector3.new(0, 2.35, 0), 36) -- clear of the text below
+		CharacterFigure.stage(scene, Vector3.new(0, 3.0, -14.5), Vector3.new(0, 2.35, 0), 36) -- clear of the text below
 		Landscape.model(regionId).Parent = scene
 		local oldCrest = (scene.Parent :: Instance):FindFirstChild("Crest")
 		if oldCrest then

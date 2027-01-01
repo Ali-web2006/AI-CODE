@@ -58,7 +58,7 @@ local host = CampaignHost.new({
 	persistence = persistence.status,
 })
 
-local remotes = RemoteService.start(host)
+local remotes = RemoteService.start(host, AvatarService.request)
 CampaignService.start(host, remotes)
 AvatarService.start()
 

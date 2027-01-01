@@ -43,10 +43,12 @@ local EventText = require(ReplicatedStorage.Shared.Text.EventText)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local ActionController = require(script.Parent.ActionController)
 local MapController = require(script.Parent.MapController)
+local NetClient = require(script.Parent.NetClient)
 local StateController = require(script.Parent.StateController)
 local UIFolder = script.Parent.Parent.UI
 local ArmyInfo = require(UIFolder.ArmyInfo)
 local ArmyPanel = require(UIFolder.ArmyPanel)
+local CharacterFigure = require(UIFolder.CharacterFigure)
 local CampaignMenu = require(UIFolder.CampaignMenu)
 local CharacterPage = require(UIFolder.CharacterPage)
 local ChroniclePanel = require(UIFolder.ChroniclePanel)
@@ -98,6 +100,7 @@ local function hideDefaultCoreGui()
 end
 
 function UIController.start()
+	CharacterFigure.requestAvatar = NetClient.requestAvatar
 	hideDefaultCoreGui()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
