@@ -241,6 +241,73 @@ return function(t)
 		expect.anyContains(result.warnings, "could not be resumed")
 	end)
 
+	t.test("a save made before the coasts were redrawn puts stranded armies back ashore", function()
+		local MapGrid = vr.require("ReplicatedStorage.Shared.Rules.MapGrid")
+		local sim = campaignWithArmies()
+		local record = jsonRoundTrip(Serializer.serialize(sim.state, 1, nil))
+		local armies = record.campaign.armies
+		local today = fx.CalendarDate.toDayNumber(sim.state.clock.date)
+
+		-- Open sea off a castle: no land within a cell of the spot.
+		local function offshore(provinceId: string): (number, number)
+			local cx, cy = MovementRules.castle(provinceId)
+			for reach = 20, 600, 10 do
+				for _, way in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+					local x, y = cx + way[1] * reach, cy + way[2] * reach
+					local wet = MapGrid.cellAt(x, y) ~= nil
+					for dx = -10, 10, 10 do
+						for dy = -10, 10, 10 do
+							wet = wet and MapGrid.provinceAt(x + dx, y + dy) == nil
+						end
+					end
+					if wet then
+						return x, y
+					end
+				end
+			end
+			error(`no sea off {provinceId}`)
+		end
+		local sx, sy = offshore("white_harbor")
+		local wx, wy = MovementRules.castle("white_harbor")
+
+		-- Standing where there is now water.
+		armies.army_1.x, armies.army_1.y, armies.army_1.locationId, armies.army_1.trip = sx, sy, "white_harbor", nil
+		-- Marching to a spot that is now water.
+		armies.army_2.x, armies.army_2.y, armies.army_2.locationId = wx, wy, "white_harbor"
+		armies.army_2.trip = { points = { wx, wy, sx, sy }, days = { 0, 30 }, kinds = { "march" }, depart = today - 1, fare = 0, ships = 0 }
+		-- Still loading at a spot that is now water.
+		local loading = armies.army_8.trip
+		loading.points[1], loading.points[2] = offshore("harlaw")
+		local gold = record.campaign.houses.greyjoy.treasury
+		-- At sea, bound for a landing that is now water.
+		local sailing = armies.army_7.trip
+		local landing = table.find(sailing.kinds, "unload") :: number
+		local lx, ly = offshore("lannisport")
+		for i = landing, #sailing.days do
+			sailing.points[2 * i - 1], sailing.points[2 * i] = lx, ly
+		end
+
+		local result = Serializer.deserialize(record, sim.config)
+		expect.truthy(result.ok, `deserialize failed: {table.concat(result.errors, "; ")}`)
+		local state = result.state :: any
+		local standing = state.armies.army_1
+		expect.equal(MapGrid.provinceAt(standing.x, standing.y), "white_harbor", "ashore in its own duchy")
+		local kept = state.armies.army_2
+		expect.equal(MapGrid.provinceAt(kept.x, kept.y), "white_harbor")
+		local ex, ey = MovementRules.destination(kept.trip)
+		expect.truthy(MovementRules.onLand(ex, ey), "the march now ends on land")
+		local stopped = state.armies.army_8
+		expect.equal(stopped.trip, nil, "a voyage not yet sailed is called off")
+		expect.equal(MapGrid.provinceAt(stopped.x, stopped.y), "harlaw")
+		expect.near(state.houses.greyjoy.treasury, gold + loading.fare, 1e-9, "and its fare returned")
+		local fleet = state.armies.army_7
+		local fx2, fy2 = MovementRules.destination(fleet.trip)
+		expect.truthy(MovementRules.onLand(fx2, fy2), "the fleet lands on the nearest shore")
+		expect.equal(fleet.trip.kinds[#fleet.trip.kinds], "unload")
+		expect.anyContains(result.warnings, "the coast was redrawn")
+		expect.deepEqual(fx.StateInvariants.check(state, sim.config), {}, "and the campaign is still valid")
+	end)
+
 	t.test("a save loads after a retune lowered the pool, morale and supply maximums", function()
 		local MilitaryRules = t.vr.require("ReplicatedStorage.Shared.Rules.MilitaryRules")
 		local sim = campaignWithArmies()

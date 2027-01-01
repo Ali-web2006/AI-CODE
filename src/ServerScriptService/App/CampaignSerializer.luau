@@ -45,13 +45,18 @@
 	  3 -> 4  adds wars, truces, battles and sieges (none).
 	  4 -> 5  armies stand on the map: each is put at the castle of the province it was in (the one
 	          ahead once past halfway) and resumes its march to its destination if there is a way.
+
+	The drawn coasts and borders may change without a new schema: fitToMap puts what a redraw leaves
+	at sea back on land.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CalendarDate = require(ReplicatedStorage.Shared.Util.CalendarDate)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
 local DeterministicRng = require(ReplicatedStorage.Shared.Util.DeterministicRng)
+local EconomyRules = require(ReplicatedStorage.Shared.Rules.EconomyRules)
 local GameTypes = require(ReplicatedStorage.Shared.Types.GameTypes)
+local MapGrid = require(ReplicatedStorage.Shared.Rules.MapGrid)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
 local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
 local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
@@ -496,6 +501,119 @@ local function readArmy(id: string, data: any, state: GameTypes.CampaignState, e
 	}
 end
 
+-- Whether a point is on land touching a duchy.
+local function standsIn(provinceId: string, x: number, y: number): boolean
+	if not MapGrid.provinceAt(x, y) then
+		return false
+	end
+	for dx = -MapGrid.CELL, MapGrid.CELL, MapGrid.CELL do
+		for dy = -MapGrid.CELL, MapGrid.CELL, MapGrid.CELL do
+			if MapGrid.provinceAt(x + dx, y + dy) == provinceId then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Whether stretch `i` of a trip keeps to land.
+local function overLand(trip: GameTypes.Trip, i: number): boolean
+	local points = trip.points
+	local ax, ay, bx, by = points[2 * i - 1], points[2 * i], points[2 * i + 1], points[2 * i + 2]
+	local steps = math.max(1, math.ceil(math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2) / (MapGrid.CELL / 2)))
+	for step = 0, steps do
+		if not MovementRules.ashore(ax + (bx - ax) * step / steps, ay + (by - ay) * step / steps) then
+			return false
+		end
+	end
+	return true
+end
+
+--[[
+	An army the drawn map leaves at sea or outside its duchy goes to the nearest land of that duchy.
+	A march that now crosses water is planned afresh, a voyage not yet sailed is called off with its
+	fare returned, and a fleet lands on the nearest shore.
+]]
+local function fitToMap(state: GameTypes.CampaignState, config: Config, today: number, warnings: { string })
+	for _, armyId in TableUtil.sortedKeys(state.armies) do
+		local army = state.armies[armyId]
+		local function note(what: string)
+			table.insert(warnings, `army '{armyId}': {what}, the coast was redrawn`)
+		end
+		local function ashore()
+			if not standsIn(army.locationId, army.x, army.y) then
+				army.x, army.y = MovementRules.nearestLand(army.x, army.y, army.locationId)
+				note("moved onto land")
+			end
+		end
+		local trip = army.trip
+		if not trip then
+			ashore()
+			continue
+		end
+		local elapsed = today - trip.depart
+		local dry = true
+		local sails: number? = nil
+		local lands: number? = nil
+		for i, kind in trip.kinds do
+			if trip.days[i + 1] <= elapsed then
+				continue -- already behind it
+			end
+			if kind == "sail" then
+				sails = sails or i
+				continue
+			elseif kind == "unload" then
+				lands = lands or i
+			end
+			dry = dry and overLand(trip, i)
+		end
+		if dry then
+			continue
+		end
+		if sails and elapsed <= trip.days[sails] then
+			local house = state.houses[army.houseId]
+			house.treasury = EconomyRules.roundGold(house.treasury + trip.fare)
+			army.trip = nil
+			note("its voyage was called off and the fare returned")
+			ashore()
+		elseif lands then
+			local x, y = MovementRules.nearestLand(trip.points[2 * lands - 1], trip.points[2 * lands])
+			for i = #trip.days, lands + 2, -1 do
+				table.remove(trip.points)
+				table.remove(trip.points)
+				table.remove(trip.days, i)
+				table.remove(trip.kinds, i - 1)
+			end
+			for i = lands, lands + 1 do
+				trip.points[2 * i - 1], trip.points[2 * i] = x, y
+			end
+			note("it lands on the nearest shore")
+		else
+			local x, y = MovementRules.destination(trip)
+			if not MovementRules.ashore(x, y) then
+				x, y = MovementRules.nearestLand(x, y)
+			end
+			army.trip = nil
+			ashore()
+			local gates = MovementRules.hostileGates(state.provinces, state.wars, WarRules.realmOf(army.houseId))
+			local world: MovementRules.World = { gates = gates, cameFrom = army.cameFrom }
+			local plan = MovementRules.march(army.x, army.y, x, y, army.units, world, config.Military)
+			if plan then
+				army.trip = { points = plan.points, days = plan.days, kinds = plan.kinds, depart = today, fare = 0, ships = 0 }
+				note("its march was planned afresh")
+			else
+				army.fleeing = false
+				note("its march could not be resumed")
+			end
+		end
+	end
+	for provinceId, battle in state.battles do
+		if not MovementRules.ashore(battle.x, battle.y) then
+			battle.x, battle.y = MovementRules.nearestLand(battle.x, battle.y, provinceId)
+		end
+	end
+end
+
 function CampaignSerializer.deserialize(record: any, config: Config): DeserializeResult
 	local errors: { string } = {}
 	local warnings: { string } = {}
@@ -828,6 +946,7 @@ function CampaignSerializer.deserialize(record: any, config: Config): Deserializ
 		end
 		return { ok = false, state = nil, errors = errors, warnings = warnings }
 	end
+	fitToMap(state, config, today, warnings) -- only a valid campaign; it keeps it valid
 	return { ok = true, state = state, errors = errors, warnings = warnings }
 end
 

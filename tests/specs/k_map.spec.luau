@@ -211,18 +211,16 @@ return function(t)
 		expect.equal(features.the_wall.color, "#000000")
 		expect.equal(features.the_gift.color, "#000000")
 		local wall = Polygon.bounds(features.the_wall.paths[1])
-		expect.near(wall.minY, 80, 1.5, "the Wall starts at y=80")
-		expect.near(wall.maxY, 130, 1.5, "the Wall ends at y=130")
-		local continent = { minX = math.huge, maxX = -math.huge }
-		for _, path in features.beyond_the_wall.paths do
-			local b = Polygon.bounds(path)
-			continent.minX = math.min(continent.minX, b.minX)
-			continent.maxX = math.max(continent.maxX, b.maxX)
+		expect.truthy(wall.maxY - wall.minY < 30, "the Wall is a thin line, not a band")
+		expect.truthy(wall.maxX - wall.minX > 170 and wall.maxX - wall.minX < 220, "the Wall runs from the Gorge to Eastwatch")
+		for _, location in MapData.locations do
+			if location.id == "castle_black" then
+				expect.truthy(location.x > wall.minX and location.x < wall.maxX and math.abs(location.y - wall.minY) < 15, "Castle Black stands at the Wall")
+			end
 		end
-		expect.truthy(wall.maxX - wall.minX >= 0.6 * (continent.maxX - continent.minX), "the Wall spans the continent")
 		local gift = features.the_gift.paths[1]
 		local gx, gy = Polygon.centroid(gift)
-		expect.truthy(gy > 130 and gy < 190, "the Gift lies just south of the Wall")
+		expect.truthy(gy > wall.minY and gy < 190, "the Gift lies just south of the Wall")
 		expect.truthy(gx > wall.minX and gx < wall.maxX, "the Gift is under the Wall")
 		expect.truthy(#features.stepstones.paths >= 3, "the Stepstones are a scatter of islets")
 	end)

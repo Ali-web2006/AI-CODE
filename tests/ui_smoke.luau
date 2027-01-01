@@ -2535,7 +2535,7 @@ local function mapTruthChecks()
 	end
 	check(heavy >= #MapData.barriers and closed == 0, `the mountain borders are drawn heavily, as open lines ({heavy})`)
 	click(guiRoot():FindFirstChild("Province_the_eyrie", true))
-	check(findContaining("Harrenhal · mountains, no way across") ~= nil, "the Eyrie's panel says which borders are mountains")
+	check(findContaining("The Twins · mountains, no way across") ~= nil, "the Eyrie's panel says which borders are mountains")
 
 	local function fillOf(provinceId: string)
 		for _, piece in MapData.subTerritories do

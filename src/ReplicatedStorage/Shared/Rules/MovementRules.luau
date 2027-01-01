@@ -108,6 +108,29 @@ local function landCell(grid: MapGrid.Grid, x: number, y: number): number?
 	return best
 end
 
+-- Whether a point is within a cell of land, which orders count as ashore.
+function MovementRules.ashore(x: number, y: number): boolean
+	return landCell(MapGrid.get(), x, y) ~= nil
+end
+
+-- The centre of the land cell nearest a point, of one duchy when given.
+function MovementRules.nearestLand(x: number, y: number, provinceId: string?): (number, number)
+	local grid = MapGrid.get()
+	local wanted = if provinceId then grid.index[provinceId] else nil
+	local best, bestDistance = 0, math.huge
+	for cell = 1, MapGrid.COLS * MapGrid.ROWS do
+		local province = grid.province[cell]
+		if province > 0 and (wanted == nil or province == wanted) then
+			local cx, cy = MapGrid.center(cell)
+			local distance = (cx - x) ^ 2 + (cy - y) ^ 2
+			if distance < bestDistance then
+				best, bestDistance = cell, distance
+			end
+		end
+	end
+	return MapGrid.center(best)
+end
+
 -- Refuses the steps that leave a hostile gate castle; nil when no gate is hostile. `reverse` judges
 -- a search that walks a path from its end back to its start.
 local function gateRule(grid: MapGrid.Grid, world: World, start: number?, reverse: boolean): ((number, number) -> boolean)?
