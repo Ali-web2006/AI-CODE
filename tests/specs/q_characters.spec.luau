@@ -35,6 +35,13 @@ return function(t)
 		end
 	end)
 
+	t.test("Tywin: shaved head, bare chin, golden side-whiskers", function()
+		local look = CharacterLooks.tywin_lannister
+		expect.equal(look.hair, "shaved")
+		expect.equal(look.beard, "whiskers")
+		expect.equal(look.hairColor, "gold")
+	end)
+
 	t.test("difficulty is as designed and follows starting income", function()
 		local wanted = {
 			easy = { "tyrell", "lannister", "baratheon" },

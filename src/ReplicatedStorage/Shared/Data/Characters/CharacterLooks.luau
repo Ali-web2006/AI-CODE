@@ -8,9 +8,9 @@
 ]]
 
 export type Build = "slight" | "average" | "broad" | "heavy" | "small"
-export type Hair = "bald" | "cropped" | "short" | "long" | "braid" | "bun" | "curly"
+export type Hair = "bald" | "shaved" | "cropped" | "short" | "long" | "braid" | "bun" | "curly"
 export type HairColor = "black" | "dark_brown" | "brown" | "auburn" | "gold" | "sandy" | "grey" | "white"
-export type Beard = "none" | "stubble" | "moustache" | "short" | "full"
+export type Beard = "none" | "stubble" | "moustache" | "whiskers" | "short" | "full"
 export type Skin = "pale" | "fair" | "tan" | "olive"
 export type Look = { build: Build, hair: Hair, hairColor: HairColor, beard: Beard, skin: Skin }
 
@@ -30,7 +30,7 @@ local CharacterLooks: { [string]: Look } = {
 	bran_stark = look("slight", "short", "auburn", "none"),
 	rickon_stark = look("slight", "curly", "auburn", "none"),
 	-- Lannister
-	tywin_lannister = look("average", "bald", "gold", "short"),
+	tywin_lannister = look("average", "shaved", "gold", "whiskers"),
 	joanna_lannister = look("slight", "long", "gold", "none"),
 	kevan_lannister = look("broad", "cropped", "sandy", "short"),
 	cersei_lannister = look("average", "long", "gold", "none"),

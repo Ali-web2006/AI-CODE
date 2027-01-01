@@ -2139,6 +2139,21 @@ local function figureChecks()
 		return CharacterFigure.model(store:character(characterId), now):FindFirstChild("Head").CFrame.Position.Y
 	end
 	check(headHeight("rickon_stark") < headHeight("eddard_stark") - 1, "a small child stands much shorter than a grown man")
+	local tywin = CharacterFigure.model(store:character("tywin_lannister"), now)
+	local head = tywin:FindFirstChild("Head")
+	local hair, chin, cheeks = 0, 0, {}
+	for _, part in tywin:GetChildren() do
+		if string.sub(part.Name, 1, 4) == "Hair" then
+			hair += 1
+		elseif part.Name == "Beard" or part.Name == "Moustache" then
+			chin += 1
+		elseif part.Name == "Whisker" then
+			table.insert(cheeks, part.CFrame.Position - head.CFrame.Position)
+		end
+	end
+	check(hair == 0 and chin == 0, "Tywin has no hair on his head and a bare chin and lip")
+	check(#cheeks == 2 and cheeks[1].X * cheeks[2].X < 0 and math.abs(cheeks[1].X) > 0.3 and cheeks[1].Y < 0.05 and cheeks[1].Y > -0.5,
+		"only side-whiskers, one on each cheek")
 	local errorsBefore = #handlerErrors
 	local fallback = CharacterFigure.view({ id = "nobody", houseId = "stark" }, now, {})
 	check(fallback.Name == "Sigil_stark", "a figure that cannot be built shows the house crest instead")

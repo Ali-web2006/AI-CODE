@@ -128,13 +128,13 @@ function CharacterFigure.model(character: { [string]: any }, now: GameTypes.Date
 	face("RightBrow", 0.28, 0.06, 0.06, -0.23, 4.9, -0.62, hairColor)
 
 	local hair = look.hair
-	if hair == "bald" then
+	if hair == "bald" then -- tufts at the temples; "shaved" leaves nothing at all
 		face("HairLeft", 0.14, 0.34, 0.8, 0.62, 4.62, 0.1, hairColor)
 		face("HairRight", 0.14, 0.34, 0.8, -0.62, 4.62, 0.1, hairColor)
 	elseif hair == "cropped" then
 		face("HairTop", 1.24, 0.18, 1.2, 0, 5.24, 0.04, hairColor)
 		face("HairBack", 1.18, 0.6, 0.16, 0, 4.86, 0.6, hairColor)
-	else
+	elseif hair ~= "shaved" then
 		face("HairTop", 1.34, 0.36, 1.32, 0, 5.24, 0.04, hairColor)
 		face("HairBack", 1.3, 0.86, 0.22, 0, 4.76, 0.62, hairColor)
 		if hair == "long" then
@@ -157,6 +157,9 @@ function CharacterFigure.model(character: { [string]: any }, now: GameTypes.Date
 	local beard = look.beard
 	if beard == "stubble" then
 		face("Beard", 0.94, 0.3, 0.08, 0, 4.26, -0.6, hairColor).Transparency = 0.45
+	elseif beard == "whiskers" then -- down the cheeks, chin and lip bare
+		face("Whisker", 0.2, 0.46, 0.14, 0.46, 4.42, -0.5, hairColor)
+		face("Whisker", 0.2, 0.46, 0.14, -0.46, 4.42, -0.5, hairColor)
 	elseif beard == "moustache" then
 		face("Moustache", 0.62, 0.12, 0.12, 0, 4.44, -0.64, hairColor)
 	elseif beard == "short" then
