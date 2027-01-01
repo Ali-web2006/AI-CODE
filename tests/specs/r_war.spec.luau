@@ -447,6 +447,160 @@ return function(t)
 		expect.equal(fielded(sim, "tully"), 1000)
 	end)
 
+	-- Computer houses start wars (milestone M5, first part) ----------------------------------------
+
+	-- A computer-only world where every ready ruler with a reason declares at once.
+	local function restless(overrides: { [string]: any }?, human: { [string]: boolean }?)
+		local all = overrides or {}
+		all["War.AI.ChancePerMonth"] = 100
+		all["War.AI.GraceMonths"] = 0
+		return newSim({ human = human or {}, overrides = all })
+	end
+
+	local function wars(sim): { any }
+		local list = {}
+		for _, war in sim.state.wars do
+			table.insert(list, war)
+		end
+		return list
+	end
+
+	local function realmFielded(sim, realm: string): number
+		local total = 0
+		for _, placed in sim.state.armies do
+			if WarRules.realmOf(placed.houseId) == realm then
+				total += men(placed)
+			end
+		end
+		return total
+	end
+
+	t.test("a computer lord attacks only an old enemy, over a border, with an army it can pay for", function()
+		local sim = restless()
+		sim:advanceToNextMonth()
+		expect.truthy(#wars(sim) > 0)
+		expect.truthy(#wars(sim) <= sim.config.War.AI.MaxWars, "not the whole realm at once")
+		for _, war in wars(sim) do
+			local bookmark = fx.Content.getBookmark(sim.state.bookmarkId)
+			local baseline = 0
+			for _, relation in bookmark.relations do
+				if WarRules.key(relation.a, relation.b) == war.key then
+					baseline = relation.value
+				end
+			end
+			expect.truthy(baseline <= sim.config.War.AI.MaxRelation, `{war.key}: they dislike each other ({baseline})`)
+			local touches = false
+			for neighbour in fx.Content.provinces[war.goalProvinceId].adjacent do
+				if WarRules.realmOf(sim.state.provinces[neighbour].ownerHouseId) == war.attacker then
+					touches = true
+				end
+			end
+			expect.truthy(touches, `{war.key}: {war.goalProvinceId} is next to the attacker's land`)
+		end
+		days(sim, 5) -- both sides call their banners
+		for _, war in wars(sim) do
+			local attackers, defenders = realmFielded(sim, war.attacker), realmFielded(sim, war.defender)
+			expect.truthy(attackers > 0 and attackers > defenders, `{war.key}: the upper hand in the field ({attackers} to {defenders})`)
+		end
+		expectValid(sim)
+	end)
+
+	t.test("friendly houses and player houses start nothing of their own accord", function()
+		local friendly = restless()
+		for _, relation in friendly.state.relations do
+			relation.score = 0
+			relation.baseline = 0
+		end
+		for _ = 1, 6 do
+			friendly:advanceToNextMonth()
+		end
+		expect.equal(#wars(friendly), 0, "envoys keep the peace")
+
+		local human = {}
+		for _, houseId in fx.Content.houseIds do
+			human[houseId] = true
+		end
+		local players = restless(nil, human)
+		for _ = 1, 6 do
+			players:advanceToNextMonth()
+		end
+		expect.equal(#wars(players), 0, "players decide for themselves")
+	end)
+
+	t.test("computer houses do not go on carving up a realm that has lost much of its land", function()
+		local sim = restless()
+		local provinces = sim.state.provinces
+		-- Neighbours have taken half of what the Tully realm (with the Freys) and Martell started with.
+		provinces.riverrun.ownerHouseId = "lannister"
+		provinces.seagard.ownerHouseId = "lannister"
+		provinces.yronwood.ownerHouseId = "baratheon"
+		provinces.kingsgrave.ownerHouseId = "tyrell"
+		for _ = 1, 24 do
+			sim:advanceToNextMonth()
+			for _, event in sim.journal:flush().events do
+				if event.kind == "WarDeclared" then
+					local target = event.data.defenderHouseId
+					expect.truthy(target ~= "tully" and target ~= "martell", `{event.data.attackerHouseId} attacked {target}`)
+				end
+			end
+		end
+	end)
+
+	t.test("a computer house can declare war on a player", function()
+		local sim = restless(nil, { martell = true })
+		sim:advanceToNextMonth()
+		local onMartell = false
+		for _, war in wars(sim) do
+			onMartell = onMartell or war.defender == "martell"
+		end
+		expect.truthy(onMartell, "a rival comes for Dorne")
+	end)
+
+	t.test("over twenty years computer houses fight and make peace, and none is wiped out", function()
+		-- As in a real campaign: the computer rulers also spend their gold on their lands.
+		local sim = fx.newSim({ seed = 2024, human = {} })
+		local attackers: { [string]: number } = {}
+		local ended, seen = 0, 0
+		for _ = 1, 240 do
+			sim:advanceToNextMonth()
+			for _, event in sim.journal:flush().events do
+				if event.kind == "WarDeclared" then
+					attackers[event.data.attackerHouseId] = (attackers[event.data.attackerHouseId] or 0) + 1
+					seen += 1
+				elseif event.kind == "PeaceMade" then
+					ended += 1
+				end
+			end
+		end
+		expect.truthy(seen >= 3, `wars were fought ({seen})`)
+		expect.truthy(ended >= seen - sim.config.War.AI.MaxWars, `and ended ({ended} of {seen})`)
+		expect.equal(attackers.stark, nil, "the just and patient Eddard Stark started none")
+		for houseId in sim.state.houses do
+			local owned = 0
+			for _, province in sim.state.provinces do
+				if province.ownerHouseId == houseId then
+					owned += 1
+				end
+			end
+			expect.truthy(owned >= 1, `{houseId} still holds land`)
+			expect.truthy(sim.state.houses[houseId].treasury >= 0, `{houseId} is not in debt`)
+		end
+		expectValid(sim)
+	end)
+
+	t.test("distant battles stay in the chronicle; your realm's battles are announced", function()
+		local EventText = vr.require("ReplicatedStorage.Shared.Text.EventText")
+		for _, kind in { "BattleBegan", "BattleEnded" } do
+			local event = { kind = kind, data = { provinceId = "riverrun", attackerHouseId = "lannister", defenderHouseId = "tully", winnerHouseId = "lannister", attackerLost = 1, defenderLost = 2 } }
+			local function tone(viewer: string?): string
+				local _, result = EventText.format(event, viewer)
+				return result
+			end
+			expect.equal(tone("stark"), "quiet", kind)
+			expect.truthy(tone("lannister") ~= "quiet" and tone("tully") ~= "quiet" and tone("frey") ~= "quiet", `{kind} for those in it`)
+		end
+	end)
+
 	-- Saves ----------------------------------------------------------------------------------------
 
 	local function roundTrip(record)

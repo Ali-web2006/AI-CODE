@@ -118,6 +118,7 @@ export type AIWeights = {
 	diplomacy: number?,
 	reserveMonths: number?,
 	actChance: number?,
+	war: number?,
 }
 
 export type TraitDefinition = {

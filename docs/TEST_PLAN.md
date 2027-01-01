@@ -23,7 +23,7 @@ npm --prefix tools/typecheck install
 | Check | Command | What it proves |
 |---|---|---|
 | Compile | `lune run tests/compile_check.luau` | Every `.luau` file parses and compiles |
-| Scenario tests | `lune run tests/run.luau [filter]` | 223 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
+| Scenario tests | `lune run tests/run.luau [filter]` | 229 deterministic tests of the simulation, sessions, security, persistence, the client replica, the world map configuration, the military, save safety, the server adapters and army integrity (Scenarios A–O below) |
 | Lint | `selene src tests` | Roblox standard library: globals, Enum items, datatype constructors, unused code |
 | Rojo build | `rojo build default.project.json -o build/IronThrone.rbxl` | The project maps into a valid place |
 | Place check | `lune run tests/place_check.luau build/IronThrone.rbxl` | The built place has the expected tree; `Players.CharacterAutoLoads` is false; all 89 ModuleScripts (client UI included) resolve their requires and run their top-level code against real Roblox datatypes |
@@ -339,6 +339,16 @@ Use a fresh campaign as House Stark (the numbers below assume Winterfell was not
    they were.
 7. Judge the pace: do battles, sieges and wars feel too fast or too slow? (A host four times the
    garrison's size takes a castle in under three weeks, and a lopsided battle ends in a day.)
+
+### 3.11e Computer houses start wars (milestone M5, first part)
+1. Start a new game, lead Martell and resume at >>> for two game years or more. **Expected:** in
+   time "War: House Baratheon (or Tyrell) against your house", never in the first year. The other
+   house's armies appear and march on the named province.
+2. Watch the chronicle. **Expected:** wars between other houses appear (Lannister against Tully is
+   the most common), their battles listed there without popping up on screen.
+3. Send envoys until a house's relation with you is 10 or better. **Expected:** it does not
+   declare on you.
+4. Judge the pace: too many wars, too few?
 
 ### 3.12 Mobile layout
 1. Use the Device emulator (for example an iPhone landscape profile). **Expected:**

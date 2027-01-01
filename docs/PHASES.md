@@ -52,7 +52,7 @@ Known limitations (by design, deferred to later phases):
 * Armies of houses at peace can stand in the same province.
 * The situation multipliers (raids, landings, river defence) are data for the raids of Phase 3.
 * An army cannot detach units by type; Split halves every unit.
-* Gold accumulates in long all-AI campaigns because the AI declares no wars and there are no
+* Gold accumulates in long all-AI campaigns because wars are occasional and there are no
   buildings to spend it on (Phases 4 and 5).
 * Debt stops new levies and makes unpaid armies desert (M2); loans and other consequences are
   Phase 5.

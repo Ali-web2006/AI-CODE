@@ -82,6 +82,7 @@ function Simulation.new(options: Options): Simulation
 			{ name = "Military", run = Military.processMonth },
 			{ name = "Diplomacy", run = Diplomacy.processMonth },
 			{ name = "AI", run = AIDirector.processMonth },
+			{ name = "WarAI", run = WarAI.processMonth },
 		},
 		monthsProcessed = 0,
 	}, Simulation)

@@ -19,7 +19,7 @@ the world feel alive; it needs things to do that matter.
 | M2 | Military and economy integrity | M1 | | Completed (Studio check passed) |
 | M3 | A map that tells the truth | decision D2 | | Implemented and tested; Studio check pending |
 | M4 | War and consequences (auto-resolved) | M2, M3 | Armies Phase 2 | Implemented and tested; Studio check pending |
-| M5 | Living-world AI | M4 | Armies Phase 4 | Planned |
+| M5 | Living-world AI | M4 | Armies Phase 4 | Partly built: computer houses start wars |
 | M6 | Characters and dynasties | M4 (death-safe saves) | Phase 6 | Planned |
 | M7 | Feudal hierarchy | M6 | Phase 7 | Planned |
 | M8 | Diplomacy and intrigue depth | M7 | Phase 8 | Planned |
@@ -137,7 +137,7 @@ houses may do; saves survive death. **Tests:** see [TEST_COVERAGE.md](TEST_COVER
 largest campaign change so far; split it into war state, contact, resolver, occupation.
 
 **Done (1 January 2027).** Rules in [GAME_DESIGN.md](GAME_DESIGN.md#war-sharedruleswarrulesluau-and-battlerulesluau-constants-in-gameconfigwar). Computer houses fight the wars declared
-on them but declare none (M5). Saves moved to schema 4. Still owed: ruler death and succession
+on them; starting them came with M5's first part. Saves moved to schema 4. Still owed: ruler death and succession
 (M6), walls and starvation in sieges, and fights between armies that pass on the road.
 
 ## M5 Living-world AI
@@ -146,6 +146,10 @@ on them but declare none (M5). Saves moved to schema 4. Still owed: ruler death 
 accept or refuse offers, by the same commands as players. **Tests:** long all-AI runs that assert
 reactions. **Acceptance:** in a 20-year run houses with different circumstances do visibly
 different things. **Risk:** tuning; runaway winners.
+
+**First part done (1 January 2027).** Computer realm heads start wars on old enemies when their
+ruler's temper and purse allow ([rules](GAME_DESIGN.md#war-sharedruleswarrulesluau-and-battlerulesluau-constants-in-gameconfigwar)); a realm already badly reduced is left alone. Still to do:
+goals and memory, threats, alliances and other offers to accept or refuse.
 
 ## Later milestones
 

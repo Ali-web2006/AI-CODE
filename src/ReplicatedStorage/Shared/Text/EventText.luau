@@ -27,6 +27,13 @@ local function houseName(houseId: string?, viewerHouseId: string?): string
 	return if house then house.name else houseId
 end
 
+-- Whether the viewer's realm is one of the two at war (vassals share their liege's).
+local function fights(data: { [string]: any }, viewerHouseId: string?): boolean
+	local house = viewerHouseId and Content.houses[viewerHouseId]
+	local realm = if house and house.liege then house.liege else viewerHouseId
+	return data.attackerHouseId == realm or data.defenderHouseId == realm
+end
+
 local function provinceName(provinceId: string?): string
 	local province = provinceId and Content.provinces[provinceId]
 	return if province then province.name else tostring(provinceId)
@@ -139,10 +146,12 @@ function EventText.format(event: { [string]: any }, viewerHouseId: string?): (st
 		return text .. ".", tone
 	elseif kind == "BattleBegan" then
 		return `Battle at {provinceName(data.provinceId)}: {houseName(data.attackerHouseId, viewerHouseId)} against {houseName(data.defenderHouseId, viewerHouseId)}.`,
-			"info"
+			if fights(data, viewerHouseId) then "info" else "quiet"
 	elseif kind == "BattleEnded" then
 		local tone = if data.winnerHouseId == viewerHouseId then "good" else "info"
-		if viewerHouseId and data.winnerHouseId and data.winnerHouseId ~= viewerHouseId
+		if not fights(data, viewerHouseId) then
+			tone = "quiet"
+		elseif viewerHouseId and data.winnerHouseId and data.winnerHouseId ~= viewerHouseId
 			and (data.attackerHouseId == viewerHouseId or data.defenderHouseId == viewerHouseId) then
 			tone = "bad"
 		end

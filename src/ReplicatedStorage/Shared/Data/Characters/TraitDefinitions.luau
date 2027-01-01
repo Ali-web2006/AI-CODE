@@ -23,19 +23,20 @@ local definitions: { GameTypes.TraitDefinition } = {
 		name = "Honest",
 		description = "Speaks plainly and keeps their word. Envoys are trusted.",
 		modifiers = { relationsGainSent = 2 },
-		aiWeights = { diplomacy = 0.1 },
+		aiWeights = { diplomacy = 0.1, war = -0.2 },
 	},
 	{
 		id = "just",
 		name = "Just",
 		description = "Rules by law and custom. Fair administration yields steady revenue.",
 		modifiers = { taxIncome = 0.05 },
+		aiWeights = { war = -0.4 },
 	},
 	{
 		id = "patient",
 		name = "Patient",
 		description = "Waits for the right moment. Keeps larger reserves and acts less often.",
-		aiWeights = { reserveMonths = 2, actChance = -0.1 },
+		aiWeights = { reserveMonths = 2, actChance = -0.1, war = -0.3 },
 	},
 	{
 		id = "diligent",
@@ -48,26 +49,27 @@ local definitions: { GameTypes.TraitDefinition } = {
 		id = "ambitious",
 		name = "Ambitious",
 		description = "Hungers for more and is willing to spend to get it.",
-		aiWeights = { investment = 0.3, actChance = 0.15 },
+		aiWeights = { investment = 0.3, actChance = 0.15, war = 0.6 },
 	},
 	{
 		id = "proud",
 		name = "Proud",
 		description = "Will not stoop. Neither gives nor accepts courtesies graciously.",
 		modifiers = { relationsGainSent = -2, relationsGainReceived = -2 },
+		aiWeights = { war = 0.3 },
 	},
 	{
 		id = "wrathful",
 		name = "Wrathful",
 		description = "Quick to anger and slow to forgive.",
 		modifiers = { relationsGainSent = -2 },
-		aiWeights = { diplomacy = -0.2 },
+		aiWeights = { diplomacy = -0.2, war = 0.6 },
 	},
 	{
 		id = "brave",
 		name = "Brave",
 		description = "Fearless, sometimes recklessly so.",
-		aiWeights = { actChance = 0.1 },
+		aiWeights = { actChance = 0.1, war = 0.2 },
 	},
 	{
 		id = "gregarious",
@@ -81,7 +83,7 @@ local definitions: { GameTypes.TraitDefinition } = {
 		name = "Shy",
 		description = "Uncomfortable at court and in negotiation.",
 		modifiers = { relationsGainSent = -2 },
-		aiWeights = { diplomacy = -0.2 },
+		aiWeights = { diplomacy = -0.2, war = -0.2 },
 	},
 	{
 		id = "deceitful",
@@ -95,7 +97,7 @@ local definitions: { GameTypes.TraitDefinition } = {
 		name = "Greedy",
 		description = "Squeezes every coin from the land and parts with none.",
 		modifiers = { taxIncome = 0.1, courtUpkeep = -0.1 },
-		aiWeights = { reserveMonths = 3, investment = -0.1 },
+		aiWeights = { reserveMonths = 3, investment = -0.1, war = 0.2 },
 	},
 	{
 		id = "profligate",
@@ -109,17 +111,19 @@ local definitions: { GameTypes.TraitDefinition } = {
 		name = "Cruel",
 		description = "Takes pleasure in the suffering of others. Feared, never trusted.",
 		modifiers = { relationsGainSent = -3 },
+		aiWeights = { war = 0.3 },
 	},
 	{
 		id = "content",
 		name = "Content",
 		description = "Satisfied with what they have.",
-		aiWeights = { investment = -0.2, actChance = -0.15 },
+		aiWeights = { investment = -0.2, actChance = -0.15, war = -0.6 },
 	},
 	{
 		id = "frail",
 		name = "Frail",
 		description = "In poor health. (Health and mortality arrive with the character phase.)",
+		aiWeights = { war = -0.3 },
 	},
 }
 

@@ -37,7 +37,7 @@ type ValidationConfig = SimContext.Config
 
 local CONNECTION_KINDS = { road = true, river = true, sea = true, pass = true, wild = true }
 local TRAIT_MODIFIERS = { taxIncome = true, courtUpkeep = true, relationsGainSent = true, relationsGainReceived = true }
-local AI_WEIGHTS = { investment = true, diplomacy = true, reserveMonths = true, actChance = true }
+local AI_WEIGHTS = { investment = true, diplomacy = true, reserveMonths = true, actChance = true, war = true }
 local UNIT_SITUATIONS: { [string]: boolean } = { raid = true, landing = true, riverDefense = true }
 -- Pseudo-class a counter may target besides the unit classes (siege damage against walls).
 local WALLS_CLASS = "walls"

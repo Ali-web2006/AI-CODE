@@ -37,7 +37,8 @@ of the map upgrade (Parts B–D) is still to come. See [docs/PHASES.md](docs/PHA
 * **AI rulers:** they develop their lands and court each other through the same validated
   commands players use.
 * **War:** declare war for a province; armies that meet fight over several days; sieges lead to
-  occupation; peace hands over land or gold. Computer houses defend themselves.
+  occupation; peace hands over land or gold. Computer houses defend themselves, and ambitious
+  ones start wars on old enemies.
 * **Saves:** versioned save/load that asks before replacing an older save, saves when the host
   leaves and reports failures, with revision-conflict protection, retries, and a labelled
   in-memory fallback when DataStores are unavailable.

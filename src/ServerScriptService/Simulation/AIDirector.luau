@@ -34,6 +34,7 @@ export type Personality = {
 	diplomacy: number,
 	reserveMonths: number,
 	actChance: number,
+	war: number,
 }
 
 export type Candidate = {
@@ -55,6 +56,7 @@ function AIDirector.personality(sim: SimContext, houseId: string): Personality
 		diplomacy = math.max(0, base.diplomacy + TraitRules.sumAIWeight(traits, "diplomacy")),
 		reserveMonths = math.max(0, base.reserveMonths + TraitRules.sumAIWeight(traits, "reserveMonths")),
 		actChance = math.clamp(base.actChance + TraitRules.sumAIWeight(traits, "actChance"), 0, 1),
+		war = math.max(0, base.war + TraitRules.sumAIWeight(traits, "war")),
 	}
 end
 

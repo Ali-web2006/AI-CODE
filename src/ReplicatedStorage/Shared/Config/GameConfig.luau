@@ -114,6 +114,7 @@ GameConfig.AI = {
 		diplomacy = 0.6, -- appetite for relation building
 		reserveMonths = 4, -- months of expenses kept as a cash reserve
 		actChance = 0.65, -- probability of acting at all during an evaluation
+		war = 1.0, -- appetite for starting wars
 	},
 	-- A development is considered only if it repays itself within this many months...
 	MaxDevelopmentPaybackMonths = 90,
@@ -305,6 +306,25 @@ GameConfig.War = {
 	LiberationDays = 5,
 	-- Men lost in the final assault, as a share of the garrison.
 	AssaultLossShare = 0.5,
+	-- How computer realm heads start wars (WarAI).
+	AI = {
+		-- No computer house starts one before this many months of a campaign.
+		GraceMonths = 12,
+		-- Only against a house whose relations, historic or present, are this bad...
+		MaxRelation = -15,
+		-- ...against which it can pay for this many times the men (a house already at war counts as
+		-- half).
+		Advantage = 1.3,
+		-- Chance each month, times the ruler's appetite for war. Rulers below MinAppetite never do.
+		ChancePerMonth = 0.02,
+		MinAppetite = 0.5,
+		-- No new war while this many are being fought.
+		MaxWars = 2,
+		-- A realm down to less than this share of its starting provinces is left alone.
+		MinRealmShare = 0.75,
+		-- The realm must have this share of its levies ready (it has recovered from the last war).
+		ReadyShare = 0.7,
+	},
 }
 
 GameConfig.Debug = {

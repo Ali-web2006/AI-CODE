@@ -383,7 +383,27 @@ your own occupied −20, each battle won ±15 (battles together count at most ±
 Every peace brings a truce of two years.
 
 **Computer houses at war** raise the levies they can pay for a year, join their armies, march to
-threatened land or (as attacker) the goal, seek peace, and afterwards march home and disband.
+threatened land or (as attacker) the goal, seek peace, and afterwards march home and disband. They
+send men home before falling into debt.
+
+**Computer houses starting wars** (`GameConfig.War.AI`, monthly). A computer realm head declares
+on a player's house or a computer one alike, by the same command players use, when all of these
+hold:
+
+* the campaign is at least a year old, and fewer than 2 wars are being fought;
+* the ruler has the appetite: 1.0, raised or lowered by traits (wrathful and ambitious +0.6; just
+  −0.4; content −0.6). Below 0.5 they never start one: Eddard Stark, Doran Martell, Jon Arryn;
+* its realm is at peace, out of debt, and has 70% of its levies ready;
+* the target is an old enemy (relations −15 or worse, now or historically) and not yet a friend
+  (below 10), with no truce, still holding at least three quarters of its starting land;
+* it can pay for an army 1.3 times the size the target can pay for (half, if the target is already
+  at war), with a province of theirs it can reach: over a land border, or by sea if the fleet can
+  carry the whole army.
+
+Then each month the chance is 2% times the appetite. Envoys that win a house's friendship keep it
+from attacking. In computer-only test campaigns this gives Lannister wars on the Riverlands and
+Baratheon and Tyrell wars on Dorne; the ironborn are too weak to start one until they can raid
+(Armies Phase 3).
 
 ## AI rulers (`GameConfig.AI`)
 
@@ -397,14 +417,14 @@ threatened land or (as attacker) the goal, seek peace, and afterwards march home
 * **Envoys:** the AI courts houses below +25 relations, preferring neighbours and worse
   relations. It never courts blood feuds, meaning baselines below −50 (Martell–Lannister,
   Greyjoy–Baratheon).
-* At war, computer houses raise armies and fight (see War below). They do not declare wars yet.
+* Computer houses start wars and fight them (see War below).
 * All randomness comes from the campaign's seeded RNG.
 
 Balance over a 30-year all-AI run (`tests/balance_report.luau`):
 * Every treasury stays positive.
 * AI houses develop actively for the first decade and make about 170 developments.
 * Relations move but stay plausible.
-* Late-game gold accumulates because the AI declares no wars yet and there are no buildings.
+* Late-game gold accumulates because wars are occasional and there are no buildings.
   Army upkeep, wars and buildings are the intended gold sinks.
 
 ## Characters (Phase 1 scope)

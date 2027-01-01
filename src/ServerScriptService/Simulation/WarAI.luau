@@ -6,14 +6,21 @@
 	    the attacker, to the province the war is for, if the army is strong enough for what waits;
 	  * (realm heads) dictates terms when winning, gives in when badly beaten, and seeks a white
 	    peace when the war drags on.
-	After a war it marches its armies home and disbands them.
+	After a war it marches its armies home and disbands them, and it sends men home before it
+	would fall into debt.
+
+	Once a month a computer realm head may also start a war: on an old enemy it can clearly
+	outnumber, for a province it can reach, if its ruler has the appetite. The same rules apply
+	whether the target is led by a player or the computer.
 
 	Every order goes through CommandProcessor.submit, so computer houses obey the same rules as
-	players. They do not declare wars yet (milestone M5).
+	players.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CalendarDate = require(ReplicatedStorage.Shared.Util.CalendarDate)
 local Content = require(ReplicatedStorage.Shared.Data.Content)
+local DeterministicRng = require(ReplicatedStorage.Shared.Util.DeterministicRng)
 local EconomyRules = require(ReplicatedStorage.Shared.Rules.EconomyRules)
 local GameTypes = require(ReplicatedStorage.Shared.Types.GameTypes)
 local MilitaryRules = require(ReplicatedStorage.Shared.Rules.MilitaryRules)
@@ -21,6 +28,7 @@ local MovementRules = require(ReplicatedStorage.Shared.Rules.MovementRules)
 local Protocol = require(ReplicatedStorage.Shared.Net.Protocol)
 local TableUtil = require(ReplicatedStorage.Shared.Util.TableUtil)
 local WarRules = require(ReplicatedStorage.Shared.Rules.WarRules)
+local AIDirector = require(script.Parent.AIDirector)
 local CampaignState = require(script.Parent.CampaignState)
 local CommandProcessor = require(script.Parent.CommandProcessor)
 local Economy = require(script.Parent.Economy)
@@ -58,27 +66,61 @@ local function enemyOf(war: WarState, realmId: string): string
 	return if war.attacker == realmId then war.defender else war.attacker
 end
 
--- Raises every province whose levies the house could pay for a year, fullest first.
-local function muster(sim: SimContext, houseId: string)
+-- Sends men home, costliest army first, until the house can pay this month's bill.
+local function economise(sim: SimContext, houseId: string)
+	local state = sim.state
+	local house = state.houses[houseId]
+	local armies = CampaignState.armiesOf(state, houseId)
+	table.sort(armies, function(a: ArmyState, b: ArmyState): boolean
+		local ua, ub = MilitaryRules.upkeep(a.units, sim.config.Military), MilitaryRules.upkeep(b.units, sim.config.Military)
+		return if ua ~= ub then ua > ub else a.id < b.id
+	end)
+	for _, army in armies do
+		-- What was run up so far this month is owed whatever happens.
+		local upkeep = house.armyUpkeepAccrued / 30 + Economy.armyUpkeep(sim, houseId)
+		local budget: EconomyRules.HouseBudget = Economy.budgetFor(sim, houseId, upkeep)
+		if house.treasury + budget.net >= 0 then
+			return
+		end
+		submit(sim, houseId, Commands.DisbandArmy, { armyId = army.id })
+	end
+end
+
+-- The provinces whose levies the house could raise and pay for a year, fullest first, and the men
+-- they would give.
+local function musterPlan(sim: SimContext, houseId: string): ({ string }, number)
 	local state = sim.state
 	local owned = CampaignState.ownedProvinces(state, houseId)
 	table.sort(owned, function(a: GameTypes.ProvinceState, b: GameTypes.ProvinceState): boolean
 		return if a.levies ~= b.levies then a.levies > b.levies else a.id < b.id
 	end)
+	local chosen: { string } = {}
+	local men = 0
+	local upkeep = Economy.armyUpkeep(sim, houseId)
 	for _, province in owned do
 		-- A half-empty pool is left to fill: a trickle of tiny armies helps nobody.
 		if province.levies * 2 < MilitaryRules.provinceLevyMax(province, sim.config.Military) then
 			continue
 		end
-		if not Military.checkRaiseArmy(sim, houseId, province.id).ok then
+		if not MilitaryRules.holds(province, houseId) or state.sieges[province.id] then
 			continue
 		end
-		local upkeep = Economy.armyUpkeep(sim, houseId)
+		local with = upkeep
 			+ MilitaryRules.upkeep(MilitaryRules.splitMen(province.levies, MilitaryRules.composition(houseId)), sim.config.Military)
-		local budget: EconomyRules.HouseBudget = Economy.budgetFor(sim, houseId, upkeep)
+		local budget: EconomyRules.HouseBudget = Economy.budgetFor(sim, houseId, with)
 		if state.houses[houseId].treasury + 12 * budget.net >= 0 then
-			submit(sim, houseId, Commands.RaiseArmy, { provinceId = province.id })
+			table.insert(chosen, province.id)
+			men += province.levies
+			upkeep = with
 		end
+	end
+	return chosen, men
+end
+
+local function muster(sim: SimContext, houseId: string)
+	local chosen = musterPlan(sim, houseId)
+	for _, provinceId in chosen do
+		submit(sim, houseId, Commands.RaiseArmy, { provinceId = provinceId })
 	end
 end
 
@@ -234,6 +276,144 @@ local function afterWar(state: GameTypes.CampaignState, realmId: string): boolea
 	return false
 end
 
+-- The men a realm could put in the field: its armies, and the levies its houses could pay for.
+-- Also the share of its levies that is ready (at home or under arms).
+local function strength(sim: SimContext, realmId: string): (number, number)
+	local state = sim.state
+	local men, ready, maximum = 0, 0, 0
+	for _, houseId in CampaignState.activeHouseIds(state) do
+		if WarRules.realmOf(houseId) ~= realmId then
+			continue
+		end
+		for _, army in CampaignState.armiesOf(state, houseId) do
+			men += MilitaryRules.troops(army.units)
+			ready += MilitaryRules.troops(army.units)
+		end
+		local _, musterable = musterPlan(sim, houseId)
+		men += musterable
+		for _, province in CampaignState.ownedProvinces(state, houseId) do
+			maximum += MilitaryRules.provinceLevyMax(province, sim.config.Military)
+			if MilitaryRules.holds(province, houseId) then
+				ready += province.levies
+			end
+		end
+	end
+	return men, ready / math.max(1, maximum)
+end
+
+-- The province of `targetId` the realm would fight for with `men` men: over a land border if it
+-- can, else across a sea its fleet can carry them all over; the weakest garrison first.
+local function goalAgainst(sim: SimContext, realmId: string, targetId: string, men: number): string?
+	local state = sim.state
+	local canSail = Military.shipsTotal(sim, realmId) >= MilitaryRules.shipsNeeded(men, sim.config.Military)
+	local best: string? = nil
+	local bestReach, bestGarrison = math.huge, math.huge
+	for _, provinceId in Content.provinceIds do
+		local province = state.provinces[provinceId]
+		if WarRules.realmOf(province.ownerHouseId) ~= targetId or not WarRules.canChangeHands(state.provinces, provinceId) then
+			continue
+		end
+		if men <= 2 * province.garrisonTroops then
+			continue
+		end
+		local reach = math.huge
+		for neighbour, kind in Content.provinces[provinceId].adjacent do
+			if WarRules.controller(state.provinces[neighbour]) == realmId then
+				if kind ~= "sea" then
+					reach = 0
+				elseif canSail then
+					reach = math.min(reach, 1)
+				end
+			end
+		end
+		if reach < bestReach or (reach == bestReach and reach < math.huge and province.garrisonTroops < bestGarrison) then
+			best, bestReach, bestGarrison = provinceId, reach, province.garrisonTroops
+		end
+	end
+	return best
+end
+
+-- The share of its starting provinces a realm still holds.
+local function holdings(state: GameTypes.CampaignState, realmId: string): number
+	local start, now = 0, 0
+	local bookmark = Content.bookmarks[state.bookmarkId]
+	for _, provinceId in Content.provinceIds do
+		if WarRules.realmOf(bookmark.provinces[provinceId].ownerHouseId) == realmId then
+			start += 1
+		end
+		if WarRules.realmOf(state.provinces[provinceId].ownerHouseId) == realmId then
+			now += 1
+		end
+	end
+	return now / math.max(1, start)
+end
+
+-- Whether a computer realm head starts a war this month, and on whom.
+local function considerWar(sim: SimContext, realmId: string)
+	local state = sim.state
+	local settings = sim.config.War.AI
+	local appetite = AIDirector.personality(sim, realmId).war
+	if appetite < settings.MinAppetite or #warsOf(state, realmId) > 0 or state.houses[realmId].treasury < 0 then
+		return
+	end
+	local men, ready = strength(sim, realmId)
+	if ready < settings.ReadyShare or not DeterministicRng.chance(state.rng, settings.ChancePerMonth * appetite) then
+		return
+	end
+	local today = CampaignState.todayNumber(state)
+	local goal: string? = nil
+	local worst = math.huge -- the bitterest enmity found
+	for _, targetId in CampaignState.activeHouseIds(state) do
+		local relation = targetId ~= realmId and CampaignState.relation(state, realmId, targetId)
+		if not relation or WarRules.realmOf(targetId) ~= targetId then
+			continue
+		end
+		-- Old enmities count, not only today's mood; envoys keep the peace only once they have made
+		-- friends (WarRules.declareBlock).
+		local enmity = math.min(relation.score, relation.baseline)
+		if enmity > settings.MaxRelation or enmity >= worst or relation.score >= sim.config.War.MaxRelationToDeclare then
+			continue
+		end
+		if (state.truces[relation.key] or 0) > today or holdings(state, targetId) < settings.MinRealmShare then
+			continue
+		end
+		local theirs = strength(sim, targetId)
+		if #warsOf(state, targetId) > 0 then
+			theirs /= 2 -- its back is turned
+		end
+		if men >= settings.Advantage * theirs then
+			local province = goalAgainst(sim, realmId, targetId, men)
+			if province then
+				goal, worst = province, enmity
+			end
+		end
+	end
+	if goal then
+		submit(sim, realmId, Commands.DeclareWar, { provinceId = goal })
+	end
+end
+
+-- Monthly: computer realm heads decide whether to start a war.
+function WarAI.processMonth(sim: SimContext, monthIndex: number)
+	local state = sim.state
+	local start = CalendarDate.monthIndex(Content.bookmarks[state.bookmarkId].startDate)
+	if monthIndex - start + 1 < sim.config.War.AI.GraceMonths then
+		return
+	end
+	for _, houseId in CampaignState.activeHouseIds(state) do
+		local count = 0
+		for _ in state.wars do
+			count += 1
+		end
+		if count >= sim.config.War.AI.MaxWars then
+			return
+		end
+		if not sim.isHumanControlled(houseId) and WarRules.realmOf(houseId) == houseId then
+			considerWar(sim, houseId)
+		end
+	end
+end
+
 function WarAI.processDay(sim: SimContext, dayNumber: number)
 	local state = sim.state
 	if dayNumber % sim.config.Military.SupplyTickDays ~= 0 or (next(state.wars) == nil and next(state.truces) == nil) then
@@ -245,6 +425,7 @@ function WarAI.processDay(sim: SimContext, dayNumber: number)
 		end
 		local realmId = WarRules.realmOf(houseId)
 		if #warsOf(state, realmId) > 0 then
+			economise(sim, houseId)
 			muster(sim, houseId)
 			mergeTogether(sim, houseId)
 			march(sim, houseId)
