@@ -134,7 +134,11 @@ MapConfig.Sea = hex("#8F988F")
 -- A realm's colour is its ruling house's mapColor (Data/Houses/HouseDefinitions), except here.
 MapConfig.RealmColors = {
 	crownlands = hex("#876181"),
+	north = hex("#CBD2D4"), -- paler than the Stark banner: snow country
+	dorne = hex("#CBAE77"), -- sand
 } :: { [string]: Color3 }
+-- How faint the terrain marks (UI/TerrainMarks) are drawn: 0 = solid ink.
+MapConfig.MarkTransparency = 0.6
 -- Special features drawn differently from their colour in MapData.
 MapConfig.FeatureColors = {
 	the_wall = hex("#4C4A47"),

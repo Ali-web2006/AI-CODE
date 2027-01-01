@@ -1066,6 +1066,12 @@ for provinceId, definition in Content.provinces do
 	end
 end
 check(rings == 5, `the five gate castles are ringed in gold ({rings})`)
+local markParts = 0
+for _, tile in mapRoot:FindFirstChild("Fills"):GetChildren() do
+	local marks = tile:FindFirstChild("Marks")
+	markParts += if marks then #marks:GetChildren() else 0
+end
+check(markParts > 100 and markParts < 2500, `the land carries light terrain marks, few enough for phones ({markParts} parts)`)
 local route = mapRoot:FindFirstChild("Route_army_1", true)
 check(route ~= nil and route:FindFirstChild("March") ~= nil and route:FindFirstChild("Arrow") ~= nil and route:FindFirstChild("Dash") == nil, "a solid arrow leads to Moat Cailin")
 click(findByText("+", "TextButton"))
@@ -2548,7 +2554,7 @@ local function mapTruthChecks()
 	store:applyFull(taken)
 	check(is(fillOf("winterfell"), Content.houses.lannister.mapColor), "a province taken by another house is painted in its colour")
 	store:applyFull(asWas)
-	check(is(fillOf("winterfell"), Content.houses.stark.mapColor), "and back again")
+	check(is(fillOf("winterfell"), { 203, 210, 212 }), "and back again, in the pale colour of the North")
 end
 mapTruthChecks()
 

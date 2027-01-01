@@ -78,6 +78,7 @@ local GameConfig = require(ReplicatedStorage.Shared.Config.GameConfig)
 local MapData = require(ReplicatedStorage.Shared.Data.World.MapData)
 local Polygon = require(ReplicatedStorage.Shared.Util.Polygon)
 local ArmyLayer = require(script.Parent.Parent.UI.ArmyLayer)
+local TerrainMarks = require(script.Parent.Parent.UI.TerrainMarks)
 local FlatTriangles = require(script.Parent.Parent.UI.FlatTriangles)
 local Format = require(script.Parent.Parent.UI.Format)
 local MapConfig = require(script.Parent.Parent.UI.MapConfig)
@@ -1363,6 +1364,42 @@ local function buildTiles()
 	end
 end
 
+-- The triangles of a flat list that reach into a tile.
+local function trianglesIn(tile: { minX: number, minY: number, maxX: number, maxY: number }, triangles: { number }): { number }
+	local reached: { number } = {}
+	for i = 1, #triangles - 5, 6 do
+		local ax, ay, bx, by, cx, cy = triangles[i], triangles[i + 1], triangles[i + 2], triangles[i + 3], triangles[i + 4], triangles[i + 5]
+		if math.max(ax, bx, cx) >= tile.minX and math.min(ax, bx, cx) <= tile.maxX and math.max(ay, by, cy) >= tile.minY and math.min(ay, by, cy) <= tile.maxY then
+			for _, value in { ax, ay, bx, by, cx, cy } do
+				table.insert(reached, value)
+			end
+		end
+	end
+	return reached
+end
+
+-- Draws the small terrain marks over the land, in both looks. They are part of the tile pictures,
+-- so they cost nothing while the map moves.
+local function addMarks()
+	local triangles = TerrainMarks.triangles()
+	for _, tile in tiles do
+		local reached = trianglesIn(tile, triangles)
+		if #reached > 0 then
+			for _, view in { tile.political, tile.detail } do
+				local parts: { WedgePart } = {}
+				FlatTriangles.addList(parts, reached, 1, MapConfig.Ink)
+				local model = Instance.new("Model")
+				model.Name = "Marks"
+				for _, part in parts do
+					part.Transparency = MapConfig.MarkTransparency
+				end
+				FlatTriangles.parentAll(parts, model)
+				model.Parent = view
+			end
+		end
+	end
+end
+
 -- Draws one sub-territory or feature (its outlines triangulated once) into every tile it reaches,
 -- in both looks, and collects its wedges for repainting.
 local function addLand(id: string, paths: { Polygon.Path }, color: Color3, atlasColor: Color3, wedges: { WedgePart }, detailWedges: { WedgePart })
@@ -1373,15 +1410,7 @@ local function addLand(id: string, paths: { Polygon.Path }, color: Color3, atlas
 		end
 	end
 	for _, tile in tiles do
-		local reached: { number } = {}
-		for i = 1, #triangles - 5, 6 do
-			local ax, ay, bx, by, cx, cy = triangles[i], triangles[i + 1], triangles[i + 2], triangles[i + 3], triangles[i + 4], triangles[i + 5]
-			if math.max(ax, bx, cx) >= tile.minX and math.min(ax, bx, cx) <= tile.maxX and math.max(ay, by, cy) >= tile.minY and math.min(ay, by, cy) <= tile.maxY then
-				for _, value in { ax, ay, bx, by, cx, cy } do
-					table.insert(reached, value)
-				end
-			end
-		end
+		local reached = trianglesIn(tile, triangles)
 		if #reached > 0 then
 			for _, look in { { view = tile.political, color = color, into = wedges }, { view = tile.detail, color = atlasColor, into = detailWedges } } do
 				local parts: { WedgePart } = {}
@@ -1410,6 +1439,7 @@ local function buildFills()
 		addLand(feature.id, feature.paths, color, color, fill.wedges, fill.wedges)
 		table.insert(featureFills, fill)
 	end
+	addMarks()
 end
 
 local function buildBorders()
