@@ -324,20 +324,21 @@ Use a fresh campaign as House Stark (the numbers below assume Winterfell was not
    right-clicking any land on the map gives a route or says why not.
 
 ### 3.11d War (milestone M4)
-1. Start a new game and lead Stark. Click Riverrun. **Expected:** "Declare war for Riverrun" is
-   greyed (a friend).
-2. Click the Golden Tooth, "Declare war for The Golden Tooth", then "Confirm war". **Expected:**
-   "At war with House Lannister", a line in the chronicle.
-3. Call all levies at Winterfell and march the army to the Golden Tooth. Resume at >>>.
-   **Expected:** Lannister raises armies of its own; where they meet, a red "Battle" label on the
-   map for several days, and the beaten army retreats.
-4. With your army at the Golden Tooth and no enemy there. **Expected:** "Siege N%" on the map,
-   rising; the army panel says "Besieging The Golden Tooth".
-5. When it falls. **Expected:** the province takes your colour and an outline. In Diplomacy the
-   war score is shown; at 50, "Demand The Golden Tooth" works and the province becomes yours.
+1. Start a new game and lead Lannister. Click Highgarden. **Expected:** it offers a declaration
+   of war. Lead Stark instead and click Riverrun: greyed, a friend.
+2. As Lannister: click Riverrun, "Declare war for Riverrun", then "Confirm war". **Expected:**
+   "At war with House Tully", a line in the chronicle.
+3. Click the Golden Tooth, "Call all levies here", and resume at >>>. **Expected:** in about three
+   weeks the levies have gathered into one army; Tully raises armies of its own.
+4. Select that army and move it to Riverrun. **Expected:** a red "Battle" label where armies
+   meet; the beaten army retreats. Then "Siege N%", rising, and the army panel says "Besieging
+   Riverrun".
+5. When it falls. **Expected:** the province takes your colour and an outline. In Diplomacy,
+   "Demand Riverrun" then "Confirm": the province is yours and the war over.
 6. Save, leave and continue in the middle of a war. **Expected:** war, armies, siege and score as
    they were.
-7. Judge the pace: do battles, sieges and wars feel too fast or too slow?
+7. Judge the pace: do battles, sieges and wars feel too fast or too slow? (A host four times the
+   garrison's size takes a castle in under three weeks, and a lopsided battle ends in a day.)
 
 ### 3.12 Mobile layout
 1. Use the Device emulator (for example an iPhone landscape profile). **Expected:**
